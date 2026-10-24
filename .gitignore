@@ -30,3 +30,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+supabase-create-audit-logs.sql
+supabase-recommendation-weights.sql
+supabase-rls-policies-UPDATE.sql
+supabase-rls-policies.sql
+USER_FLOW_IMPROVEMENTS.md
+SECURITY_SETUP.md

@@ -21,21 +21,6 @@ export default function AdminLoginPage() {
     setError('')
     setLoading(true)
 
-    // Demo mode bypass
-    const USE_MOCK = !import.meta.env.VITE_SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL === 'your_supabase_project_url'
-    if (USE_MOCK) {
-      if (email === 'admin@dreamcampus.id' && password === 'admin123') {
-        localStorage.setItem('dc_admin', 'true')
-        navigate('/admin/dashboard')
-        setLoading(false)
-        return
-      } else {
-        setError('Email atau password salah. Demo: admin@dreamcampus.id / admin123')
-        setLoading(false)
-        return
-      }
-    }
-
     const { data, error: authError } = await adminLogin(email, password)
     setLoading(false)
     if (authError) {
@@ -115,7 +100,7 @@ export default function AdminLoginPage() {
                 </div>
               </div>
 
-              {error && (
+               {error && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
                   {error}
                 </div>
@@ -129,13 +114,6 @@ export default function AdminLoginPage() {
                 )}
               </Button>
             </form>
-
-            {/* Demo hint */}
-            <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-xl">
-              <p className="text-xs text-amber-800 font-medium mb-1">🔑 Demo Login</p>
-              <p className="text-xs text-amber-700">Email: admin@dreamcampus.id</p>
-              <p className="text-xs text-amber-700">Password: admin123</p>
-            </div>
           </CardContent>
         </Card>
       </div>

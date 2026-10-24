@@ -3,6 +3,16 @@ import {
   Plus, Pencil, Trash2, Search, Upload,
   Building2, MapPin, AlertCircle, Trash, X
 } from 'lucide-react'
+import { logAction } from '@/lib/auditLog'
+import {
+  getCampuses, createCampus, updateCampus,
+  deleteCampus, uploadLogo, deleteAllCampuses,
+} from '@/lib/services'
+import { moveToRecycleBin, bulkMoveToRecycleBin } from '@/lib/recycleBin'
+import { PROVINCES, IT_FIELDS, ACCREDITATION_OPTIONS } from '@/lib/mockData'
+import { validateCampusInput, sanitizeText, isSafeUrl } from '@/lib/security'
+import { usePagination, TablePerPageSelector, PaginationBar } from '@/hooks/usePagination'
+import { getAccreditationColor, cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -19,15 +29,6 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { toast } from '@/components/ui/toast'
-import {
-  getCampuses, createCampus, updateCampus,
-  deleteCampus, uploadLogo, deleteAllCampuses,
-} from '@/lib/services'
-import { moveToRecycleBin, bulkMoveToRecycleBin } from '@/lib/recycleBin'
-import { PROVINCES, IT_FIELDS, ACCREDITATION_OPTIONS } from '@/lib/mockData'
-import { validateCampusInput, sanitizeText, isSafeUrl } from '@/lib/security'
-import { usePagination, TablePerPageSelector, PaginationBar } from '@/hooks/usePagination'
-import { getAccreditationColor, cn } from '@/lib/utils'
 
 const EMPTY_FORM = {
   name: '', short_name: '', location: '', province: 'Jawa Barat',
@@ -124,6 +125,13 @@ function CampusFormPanel({ open, onClose, initialData, onSaved }) {
       if (initialData?.id) {
         const { error } = await updateCampus(initialData.id, payload)
         if (error) throw error
+        await logAction({
+          action: 'UPDATE',
+          tableName: 'campuses',
+          recordId: initialData.id,
+          oldValue: initialData,
+          newValue: payload,
+        })
         toast({ title: 'Berhasil', description: 'Kampus berhasil diperbarui', variant: 'success' })
       } else {
         const { error } = await createCampus(payload)

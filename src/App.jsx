@@ -4,6 +4,7 @@ import Footer from '@/components/layout/Footer'
 import AdminLayout from '@/components/admin/AdminLayout'
 import FeatureGate from '@/components/FeatureGate'
 import { Toaster } from '@/components/ui/toast'
+import { DarkModeProvider } from '@/lib/darkMode'
 
 // Public pages
 import LandingPage        from '@/pages/LandingPage'
@@ -24,6 +25,7 @@ import AdminImportPage     from '@/pages/admin/AdminImportPage'
 import AdminFiturPage      from '@/pages/admin/AdminFiturPage'
 import AdminIklanPage      from '@/pages/admin/AdminIklanPage'
 import AdminRecycleBinPage from '@/pages/admin/AdminRecycleBinPage'
+import AdminWeightPage     from '@/pages/admin/AdminWeightPage'
 
 function PublicLayout({ children }) {
   return (
@@ -58,57 +60,60 @@ function NotFoundPage() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        {/* ── Public ── */}
-        <Route path="/" element={
-          <PublicLayout><LandingPage /></PublicLayout>
-        } />
-        <Route path="/kampus" element={
-          <PublicLayout><CampusListPage /></PublicLayout>
-        } />
-        <Route path="/kampus/:id" element={
-          <PublicLayout><CampusDetailPage /></PublicLayout>
-        } />
-        <Route path="/jurusan" element={
-          <PublicLayout><JurusanInfoPage /></PublicLayout>
-        } />
+      <DarkModeProvider>
+        <Routes>
+          {/* ── Public ── */}
+          <Route path="/" element={
+            <PublicLayout><LandingPage /></PublicLayout>
+          } />
+          <Route path="/kampus" element={
+            <PublicLayout><CampusListPage /></PublicLayout>
+          } />
+          <Route path="/kampus/:id" element={
+            <PublicLayout><CampusDetailPage /></PublicLayout>
+          } />
+          <Route path="/jurusan" element={
+            <PublicLayout><JurusanInfoPage /></PublicLayout>
+          } />
 
-        {/* ── Feature-gated routes — baca flag dari DB ── */}
-        <Route path="/rekomendasi" element={
-          <FeatureGate flag="rekomendasi">
-            <PublicLayout><RecommendationPage /></PublicLayout>
-          </FeatureGate>
-        } />
-        <Route path="/bandingkan" element={
-          <FeatureGate flag="bandingkan">
-            <PublicLayout><ComparePage /></PublicLayout>
-          </FeatureGate>
-        } />
-        <Route path="/prediksi" element={
-          <FeatureGate flag="prediksi">
-            <PublicLayout><PredictionPage /></PublicLayout>
-          </FeatureGate>
-        } />
+          {/* ── Feature-gated routes — baca flag dari DB ── */}
+          <Route path="/rekomendasi" element={
+            <FeatureGate flag="rekomendasi">
+              <PublicLayout><RecommendationPage /></PublicLayout>
+            </FeatureGate>
+          } />
+          <Route path="/bandingkan" element={
+            <FeatureGate flag="bandingkan">
+              <PublicLayout><ComparePage /></PublicLayout>
+            </FeatureGate>
+          } />
+          <Route path="/prediksi" element={
+            <FeatureGate flag="prediksi">
+              <PublicLayout><PredictionPage /></PublicLayout>
+            </FeatureGate>
+          } />
 
-        {/* ── Admin ── */}
-        <Route path="/admin/login" element={<AdminLoginPage />} />
-        <Route path="/admin" element={<AdminLayout />}>
-          <Route path="dashboard"   element={<AdminDashboardPage />} />
-          <Route path="kampus"      element={<AdminCampusPage />} />
-          <Route path="jurusan"     element={<AdminMajorPage />} />
-          <Route path="import"      element={<AdminImportPage />} />
-          <Route path="statistik"   element={<AdminStatistikPage />} />
-          <Route path="fitur"       element={<AdminFiturPage />} />
-          <Route path="iklan"       element={<AdminIklanPage />} />
-          <Route path="recycle-bin" element={<AdminRecycleBinPage />} />
-        </Route>
+          {/* ── Admin ── */}
+          <Route path="/admin/login" element={<AdminLoginPage />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route path="dashboard"   element={<AdminDashboardPage />} />
+            <Route path="kampus"      element={<AdminCampusPage />} />
+            <Route path="jurusan"     element={<AdminMajorPage />} />
+            <Route path="import"      element={<AdminImportPage />} />
+            <Route path="statistik"   element={<AdminStatistikPage />} />
+            <Route path="fitur"       element={<AdminFiturPage />} />
+            <Route path="iklan"       element={<AdminIklanPage />} />
+            <Route path="bobot"       element={<AdminWeightPage />} />
+            <Route path="recycle-bin" element={<AdminRecycleBinPage />} />
+          </Route>
 
-        {/* ── 404 ── */}
-        <Route path="*" element={
-          <PublicLayout><NotFoundPage /></PublicLayout>
-        } />
-      </Routes>
-      <Toaster />
+          {/* ── 404 ── */}
+          <Route path="*" element={
+            <PublicLayout><NotFoundPage /></PublicLayout>
+          } />
+        </Routes>
+        <Toaster />
+      </DarkModeProvider>
     </BrowserRouter>
   )
 }

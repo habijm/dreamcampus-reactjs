@@ -331,8 +331,8 @@ export default function RecommendationPage() {
 
     const safe = sanitizePreferences(prefs)
     setSearching(true)
-    setTimeout(() => {
-      const recs = getRecommendations(safe, campuses, majors)
+    setTimeout(async () => {
+      const recs = await getRecommendations(safe, campuses, majors)
       setResults(recs)
       setHasSearched(true)
       setSearching(false)

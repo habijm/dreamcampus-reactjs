@@ -3,12 +3,40 @@
  * Menggunakan cosine similarity pada feature vector
  */
 
-const WEIGHTS = {
-  it_field: 0.35,      // Minat bidang IT (bobot tertinggi)
-  major: 0.25,         // Jurusan yang diminati
-  location: 0.15,      // Lokasi/provinsi
-  accreditation: 0.15, // Akreditasi kampus
-  tuition: 0.10,       // Biaya kuliah
+import { getRecommendationWeights } from './services'
+
+const DEFAULT_WEIGHTS = {
+  it_field: 0.35,
+  major: 0.25,
+  location: 0.15,
+  accreditation: 0.15,
+  tuition: 0.10,
+}
+
+let cachedWeights = null
+let cacheTime = 0
+const CACHE_DURATION = 60000
+
+async function getWeights() {
+  const now = Date.now()
+  if (cachedWeights && (now - cacheTime) < CACHE_DURATION) {
+    return cachedWeights
+  }
+  
+  try {
+    const weights = await getRecommendationWeights()
+    cachedWeights = weights
+    cacheTime = now
+    return weights
+  } catch (error) {
+    console.warn('Failed to fetch weights, using defaults:', error)
+    return DEFAULT_WEIGHTS
+  }
+}
+
+export function invalidateWeightsCache() {
+  cachedWeights = null
+  cacheTime = 0
 }
 
 const ACCREDITATION_SCORES = {
@@ -106,7 +134,7 @@ function calculateMajorMatchScore(campusMajors, userMajorInterest) {
  * @param {Array} majors - List of major objects
  * @returns {Array} Sorted list of campus recommendations with scores
  */
-export function getRecommendations(userPreferences, campuses, majors) {
+export async function getRecommendations(userPreferences, campuses, majors) {
   const {
     majorInterest,
     itInterests = [],
@@ -114,6 +142,8 @@ export function getRecommendations(userPreferences, campuses, majors) {
     accreditation,
     tuitionRange,
   } = userPreferences
+
+  const WEIGHTS = await getWeights()
 
   const results = campuses.map(campus => {
     // Get majors for this campus

@@ -1,10 +1,5 @@
 import { supabase } from './supabase'
 import { MOCK_CAMPUSES, MOCK_MAJORS, MOCK_STATS } from './mockData'
-
-export const USE_MOCK = !import.meta.env.VITE_SUPABASE_URL ||
-  import.meta.env.VITE_SUPABASE_URL === 'your_supabase_project_url'
-
-// ─── Mock runtime state ────────────────────────────────────────────
 // Di mode mock, data disimpan di variabel ini (bukan konstanta impor)
 // sehingga operasi delete/create bisa benar-benar mengubah state.
 let _mockCampuses = [...MOCK_CAMPUSES]
@@ -18,51 +13,31 @@ export function resetMockData() {
 
 // ─── Campus ────────────────────────────────────────────────────────
 export async function getCampuses() {
-  if (USE_MOCK) return { data: [..._mockCampuses], error: null }
   const { data, error } = await supabase.from('campuses').select('*').order('name')
   return { data, error }
 }
 
 export async function getFeaturedCampuses() {
-  if (USE_MOCK) return { data: _mockCampuses.filter(c => c.featured), error: null }
   const { data, error } = await supabase.from('campuses').select('*').eq('featured', true).limit(6)
   return { data, error }
 }
 
 export async function getCampusById(id) {
-  if (USE_MOCK) {
-    const campus = _mockCampuses.find(c => c.id === id)
-    return { data: campus || null, error: campus ? null : { message: 'Not found' } }
-  }
   const { data, error } = await supabase.from('campuses').select('*').eq('id', id).single()
   return { data, error }
 }
 
 export async function createCampus(campusData) {
-  if (USE_MOCK) {
-    const newCampus = { ...campusData, id: Date.now().toString(), created_at: new Date().toISOString() }
-    _mockCampuses = [..._mockCampuses, newCampus]
-    return { data: newCampus, error: null }
-  }
   const { data, error } = await supabase.from('campuses').insert(campusData).select().single()
   return { data, error }
 }
 
 export async function updateCampus(id, campusData) {
-  if (USE_MOCK) {
-    _mockCampuses = _mockCampuses.map(c => c.id === id ? { ...c, ...campusData } : c)
-    return { data: campusData, error: null }
-  }
   const { data, error } = await supabase.from('campuses').update(campusData).eq('id', id).select().single()
   return { data, error }
 }
 
 export async function deleteCampus(id) {
-  if (USE_MOCK) {
-    _mockCampuses = _mockCampuses.filter(c => c.id !== id)
-    _mockMajors   = _mockMajors.filter(m => m.campus_id !== id)
-    return { error: null }
-  }
   const { error } = await supabase.from('campuses').delete().eq('id', id)
   return { error }
 }
@@ -73,20 +48,13 @@ export async function deleteCampus(id) {
  * Mode Supabase: hapus semua baris via filter `id IS NOT NULL`.
  */
 export async function deleteAllCampuses() {
-  if (USE_MOCK) {
-    _mockCampuses = []
-    _mockMajors   = []
-    return { error: null }
-  }
   try {
-    // Hapus semua jurusan dulu (foreign key constraint)
     const { error: majorErr } = await supabase
       .from('majors')
       .delete()
       .not('id', 'is', null)
     if (majorErr) return { error: majorErr }
 
-    // Hapus semua kampus
     const { error: campusErr } = await supabase
       .from('campuses')
       .delete()
@@ -99,12 +67,6 @@ export async function deleteAllCampuses() {
 
 // ─── Majors ────────────────────────────────────────────────────────
 export async function getMajors(campusId = null) {
-  if (USE_MOCK) {
-    const data = campusId
-      ? _mockMajors.filter(m => m.campus_id === campusId)
-      : [..._mockMajors]
-    return { data, error: null }
-  }
   let query = supabase.from('majors').select('*, campuses(name, short_name)')
   if (campusId) query = query.eq('campus_id', campusId)
   const { data, error } = await query.order('name')
@@ -112,29 +74,16 @@ export async function getMajors(campusId = null) {
 }
 
 export async function createMajor(majorData) {
-  if (USE_MOCK) {
-    const newMajor = { ...majorData, id: Date.now().toString() }
-    _mockMajors = [..._mockMajors, newMajor]
-    return { data: newMajor, error: null }
-  }
   const { data, error } = await supabase.from('majors').insert(majorData).select().single()
   return { data, error }
 }
 
 export async function updateMajor(id, majorData) {
-  if (USE_MOCK) {
-    _mockMajors = _mockMajors.map(m => m.id === id ? { ...m, ...majorData } : m)
-    return { data: majorData, error: null }
-  }
   const { data, error } = await supabase.from('majors').update(majorData).eq('id', id).select().single()
   return { data, error }
 }
 
 export async function deleteMajor(id) {
-  if (USE_MOCK) {
-    _mockMajors = _mockMajors.filter(m => m.id !== id)
-    return { error: null }
-  }
   const { error } = await supabase.from('majors').delete().eq('id', id)
   return { error }
 }
@@ -145,10 +94,6 @@ export async function deleteMajor(id) {
  * Mode Supabase: hapus semua baris via filter `id IS NOT NULL`.
  */
 export async function deleteAllMajors() {
-  if (USE_MOCK) {
-    _mockMajors = []
-    return { error: null }
-  }
   try {
     const { error } = await supabase
       .from('majors')
@@ -162,8 +107,6 @@ export async function deleteAllMajors() {
 
 // ─── Stats ─────────────────────────────────────────────────────────
 export async function getDashboardStats() {
-  if (USE_MOCK) return { data: MOCK_STATS, error: null }
-
   const [campusRes, majorRes, logRes, campuses] = await Promise.all([
     supabase.from('campuses').select('id', { count: 'exact', head: true }),
     supabase.from('majors').select('id',   { count: 'exact', head: true }),
@@ -216,7 +159,6 @@ export async function getDashboardStats() {
 
 // ─── Log recommendation ────────────────────────────────────────────
 export async function logRecommendation(preferences, results) {
-  if (USE_MOCK) return { error: null }
   const { error } = await supabase.from('recommendations_log').insert({
     it_interests: preferences.itInterests || [],
     location: preferences.location || null,
@@ -244,13 +186,58 @@ export async function getAdminSession() {
 
 // ─── File upload ───────────────────────────────────────────────────
 export async function uploadLogo(file, campusId) {
-  if (USE_MOCK) return { url: null, error: null }
   const fileExt = file.name.split('.').pop()
   const fileName = `${campusId}-logo.${fileExt}`
   const { error: uploadError } = await supabase.storage.from('campus-logos').upload(fileName, file, { upsert: true })
   if (uploadError) return { url: null, error: uploadError }
   const { data } = supabase.storage.from('campus-logos').getPublicUrl(fileName)
   return { url: data.publicUrl, error: null }
+}
+
+// ─── Recommendation Weights ────────────────────────────────────────
+export async function getRecommendationWeights() {
+  const { data, error } = await supabase
+    .from('recommendation_weights')
+    .select('*')
+    .eq('id', 1)
+    .single()
+  
+  if (error || !data) {
+    return {
+      it_field: 0.35,
+      major: 0.25,
+      location: 0.15,
+      accreditation: 0.15,
+      tuition: 0.10,
+    }
+  }
+  
+  return {
+    it_field: parseFloat(data.it_field) || 0.35,
+    major: parseFloat(data.major) || 0.25,
+    location: parseFloat(data.location) || 0.15,
+    accreditation: parseFloat(data.accreditation) || 0.15,
+    tuition: parseFloat(data.tuition) || 0.10,
+  }
+}
+
+export async function updateRecommendationWeights(weights) {
+  const { it_field, major, location, accreditation, tuition } = weights
+  
+  const { data, error } = await supabase
+    .from('recommendation_weights')
+    .update({
+      it_field: parseFloat(it_field),
+      major: parseFloat(major),
+      location: parseFloat(location),
+      accreditation: parseFloat(accreditation),
+      tuition: parseFloat(tuition),
+    })
+    .eq('id', 1)
+    .select()
+    .single()
+  
+  return { data, error }
 }
 
 // ─── Feature flags ─────────────────────────────────────────────────

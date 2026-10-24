@@ -25,6 +25,28 @@
     --ring: 217 91% 50%;
     --radius: 0.75rem;
   }
+
+  .admin-dark {
+    --background: 222 47% 11%;
+    --foreground: 210 40% 98%;
+    --card: 217 33% 17%;
+    --card-foreground: 210 40% 98%;
+    --popover: 217 33% 17%;
+    --popover-foreground: 210 40% 98%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 222 47% 11%;
+    --secondary: 217 33% 20%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 217 33% 20%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 199 89% 48%;
+    --accent-foreground: 210 40% 98%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 217 33% 25%;
+    --input: 217 33% 25%;
+    --ring: 217 91% 60%;
+  }
 }
 
 @layer base {
@@ -48,6 +70,10 @@
 @layer utilities {
   .gradient-primary {
     background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 50%, #0ea5e9 100%);
+  }
+
+  .admin-dark .gradient-primary {
+    background: linear-gradient(135deg, #3b82f6 0%, #0ea5e9 50%, #06b6d4 100%);
   }
   .gradient-hero {
     background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 40%, #e0f2fe 100%);
@@ -76,6 +102,16 @@
       radial-gradient(at 80% 50%, rgba(2, 132, 199, 0.08) 0px, transparent 50%),
       radial-gradient(at 0% 100%, rgba(37, 99, 235, 0.05) 0px, transparent 50%);
   }
+
+  .admin-dark .mesh-bg {
+    background-color: #0f172a;
+    background-image:
+      radial-gradient(at 40% 20%, rgba(29, 78, 216, 0.15) 0px, transparent 50%),
+      radial-gradient(at 80% 0%, rgba(14, 165, 233, 0.12) 0px, transparent 50%),
+      radial-gradient(at 0% 50%, rgba(59, 130, 246, 0.08) 0px, transparent 50%),
+      radial-gradient(at 80% 50%, rgba(2, 132, 199, 0.10) 0px, transparent 50%),
+      radial-gradient(at 0% 100%, rgba(37, 99, 235, 0.08) 0px, transparent 50%);
+  }
   .score-ring {
     background: conic-gradient(#1d4ed8 var(--score), #e2e8f0 0deg);
   }
@@ -87,6 +123,10 @@
 ::-webkit-scrollbar-thumb { background: #93c5fd; border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
 
+.admin-dark ::-webkit-scrollbar-track { background: #1e293b; }
+.admin-dark ::-webkit-scrollbar-thumb { background: #475569; }
+.admin-dark ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
 /* ── Shimmer skeleton ────────────────────────────────────────────── */
 @keyframes shimmer {
   0%   { background-position: -200% 0; }
@@ -96,6 +136,11 @@
   background: linear-gradient(90deg, #f0f4ff 25%, #dbeafe 50%, #f0f4ff 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
+}
+
+.admin-dark .shimmer {
+  background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
+  background-size: 200% 100%;
 }
 
 /* ── Float ───────────────────────────────────────────────────────── */
