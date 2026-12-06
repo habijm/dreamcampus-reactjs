@@ -7,8 +7,9 @@ import { IconBadge } from '@/components/ui/IconBadge'
 
 export default function HeroSection() {
   return (
-    <section className="hero-gradient section overflow-hidden relative">
-      <div className="page-container space-y-12 md:space-y-14">
+    <section className="bg-white px-2 sm:px-3 md:px-4 pt-2 pb-0">
+      <div className="hero-beams relative overflow-hidden isolate rounded-[28px] md:rounded-[36px] w-full py-12 sm:py-16 md:py-20 pb-16 md:pb-24">
+        <div className="page-container relative z-10 space-y-12 md:space-y-14">
         {/* Copy & CTA */}
         <div className="max-w-3xl mx-auto text-center space-y-5">
           <Badge variant="pill" icon={Sparkles}>
@@ -30,14 +31,14 @@ export default function HeroSection() {
                 Mulai Rekomendasi
               </Link>
             </Button>
-            <Button asChild size="lg" variant="outline" className="w-full sm:w-auto">
+            <Button asChild size="lg" variant="outline" className="w-full sm:w-auto bg-white border-primary/40 hover:bg-primary-softer">
               <Link to="/kampus">Lihat Kampus</Link>
             </Button>
           </div>
         </div>
 
         {/* 3 Floating UI Preview Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 max-w-4xl mx-auto items-center">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 max-w-4xl mx-auto items-center md:translate-y-6">
           {/* Card 1: Match Score (92%) */}
           <FloatingCard className="-rotate-2 md:rotate-0 motion-reduce:rotate-0 animate-float">
             <div className="flex items-center gap-4">
@@ -96,6 +97,7 @@ export default function HeroSection() {
             </div>
           </FloatingCard>
         </div>
+      </div>
       </div>
     </section>
   )

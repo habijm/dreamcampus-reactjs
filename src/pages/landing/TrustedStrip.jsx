@@ -35,7 +35,7 @@ export default function TrustedStrip({ campuses = [] }) {
   const items = (campuses.length > 0 ? campuses : MOCK_CAMPUSES).slice(0, 6)
 
   return (
-    <section className="py-10 bg-white border-y border-border overflow-hidden">
+    <section className="pt-10 pb-8 md:pt-14 md:pb-10 bg-white overflow-hidden">
       <div className="page-container space-y-5">
         <p className="text-center text-small font-medium text-muted-foreground">
           Data terkurasi dari kampus IT unggulan di Indonesia

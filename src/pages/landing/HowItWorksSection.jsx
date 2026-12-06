@@ -21,7 +21,7 @@ const STEPS = [
 
 export default function HowItWorksSection() {
   return (
-    <section className="section bg-background">
+    <section className="section bg-white">
       <div className="page-container space-y-12">
         <SectionHeader
           badge="Cara Kerja"
