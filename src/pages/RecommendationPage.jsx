@@ -1,102 +1,137 @@
 import { useState, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Link } from 'react-router-dom'
+import { useSearchParams, Link } from 'react-router-dom'
 import {
-  Sparkles, Filter, RotateCcw, Search, Info, ChevronDown,
-  ChevronUp, AlertCircle, Building2, RefreshCw, Plus
+  Sparkles, RotateCcw, Search, ChevronDown, ChevronUp,
+  AlertCircle, Building2, RefreshCw, Share2, GitCompare,
+  ArrowLeft, ArrowRight,
 } from 'lucide-react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Checkbox } from '@/components/ui/misc'
-import { Progress } from '@/components/ui/misc'
-import { Separator } from '@/components/ui/misc'
-import { Skeleton } from '@/components/ui/misc'
+import { Checkbox, Progress, Skeleton } from '@/components/ui/misc'
 import { CampusCard } from '@/components/campus/CampusCard'
-import { NotificationBar, AdBanner, AdCard, AdInline } from '@/components/ads/AdsComponents'
-import { getCampuses, getMajors, logRecommendation } from '@/lib/services'
+import { NotificationBar, AdBanner, AdCard } from '@/components/ads/AdsComponents'
+import { useCampusesQuery, useMajorsQuery } from '@/hooks/useCampusQueries'
+import { logRecommendation } from '@/lib/services'
 import { getRecommendations, getRecommendationLabel } from '@/lib/recommendation'
 import { IT_FIELDS, PROVINCES, ACCREDITATION_OPTIONS, TUITION_RANGES } from '@/lib/mockData'
-import { sanitizePreferences, checkRateLimit, getRateLimitRemaining } from '@/lib/security'
+import { sanitizePreferences, checkRateLimit } from '@/lib/security'
 import { usePagination, GridPerPageSelector, PaginationBar } from '@/hooks/usePagination'
-import { cn, getAccreditationColor } from '@/lib/utils'
+import { toast } from '@/components/ui/toast'
+import { cn } from '@/lib/utils'
 
 const DEGREE_OPTIONS = [
-  'Teknik Informatika','Ilmu Komputer','Sistem Informasi',
-  'Sistem Komputer','Teknologi Informasi','Informatika',
-  'Rekayasa Perangkat Lunak','Manajemen Informatika',
+  'Teknik Informatika', 'Ilmu Komputer', 'Sistem Informasi',
+  'Sistem Komputer', 'Teknologi Informasi', 'Informatika',
+  'Rekayasa Perangkat Lunak', 'Manajemen Informatika',
 ]
 
-// ─── Score detail bar ──────────────────────────────────────────────
 function ScoreDetailBar({ label, value }) {
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-xs">
+      <div className="flex justify-between text-small">
         <span className="text-muted-foreground">{label}</span>
         <span className="font-semibold text-foreground">{value}%</span>
       </div>
-      <Progress value={value} className="h-1.5" />
+      <Progress value={value} className="h-1.5" aria-label={label} />
     </div>
   )
 }
 
-// ─── Single recommendation card ────────────────────────────────────
+function ScoreRing({ score }) {
+  const deg = Math.round((Math.max(0, Math.min(100, score)) / 100) * 360)
+  return (
+    <div
+      className="w-14 h-14 rounded-full flex items-center justify-center flex-shrink-0"
+      style={{ background: `conic-gradient(#2563EB 0deg ${deg}deg, #EAF1FF ${deg}deg 360deg)` }}
+    >
+      <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center font-display font-extrabold text-small text-primary">
+        {score}%
+      </div>
+    </div>
+  )
+}
+
 function RecommendationResultCard({ campus, rank }) {
   const [expanded, setExpanded] = useState(false)
   const label = getRecommendationLabel(campus.score)
 
+  async function handleShare() {
+    const shareUrl = `${window.location.origin}/kampus/${campus.id}`
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${campus.name} — Rekomendasi DreamCampus`,
+          text: `${campus.name} mendapat skor kecocokan ${campus.score}% di DreamCampus.`,
+          url: shareUrl,
+        })
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(shareUrl)
+        toast({ title: 'Tautan disalin', description: 'Link kampus disalin ke clipboard.', variant: 'success' })
+      }
+    } catch {
+      // Abaikan jika user membatalkan share
+    }
+  }
+
   return (
-    <Card className={cn("border-2 transition-all duration-300",
-      campus.score >= 80 ? 'border-emerald-200' :
-      campus.score >= 60 ? 'border-blue-200' : 'border-gray-200'
-    )}>
-      <CardContent className="p-0">
-        <div className="h-1.5 w-full rounded-t-2xl overflow-hidden bg-gray-100">
-          <div className={cn("h-full transition-all duration-700",
-            campus.score >= 80 ? 'bg-emerald-500' :
-            campus.score >= 60 ? 'bg-blue-500' :
-            campus.score >= 40 ? 'bg-amber-500' : 'bg-red-400'
-          )} style={{ width: `${campus.score}%` }} />
-        </div>
-        <div className="p-5">
-          <div className="flex items-start justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <div className={cn("w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white",
-                rank === 1 ? 'bg-amber-500' : rank === 2 ? 'bg-gray-400' : rank === 3 ? 'bg-amber-700' : 'bg-blue-400'
-              )}>#{rank}</div>
-              <Badge className={cn("text-xs", label.bg, label.color)}>{label.label}</Badge>
-            </div>
-            <div className={cn("text-2xl font-display font-extrabold", label.color)}>{campus.score}%</div>
+    <Card className={cn(rank === 1 && 'border-primary')}>
+      <CardContent className="p-5 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className={cn(
+              'w-8 h-8 rounded-full inline-flex items-center justify-center text-small font-bold',
+              rank === 1 ? 'gradient-primary text-white' : 'bg-primary-soft text-primary'
+            )}>
+              #{rank}
+            </span>
+            <Badge variant="pill">{label.label}</Badge>
           </div>
-          <CampusCard campus={campus} showScore={false} />
-          <button
-            onClick={() => setExpanded(!expanded)}
-            className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 mt-3 font-medium"
-          >
-            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {expanded ? 'Sembunyikan' : 'Lihat'} Detail Skor
-          </button>
-          {expanded && campus.scoreDetails && (
-            <div className="mt-3 space-y-2 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
-              <p className="text-xs font-semibold text-muted-foreground mb-2">Breakdown Kecocokan:</p>
-              <ScoreDetailBar label="Bidang IT"    value={campus.scoreDetails.itField} />
-              <ScoreDetailBar label="Jurusan"      value={campus.scoreDetails.major} />
-              <ScoreDetailBar label="Lokasi"       value={campus.scoreDetails.location} />
-              <ScoreDetailBar label="Akreditasi"   value={campus.scoreDetails.accreditation} />
-              <ScoreDetailBar label="Biaya Kuliah" value={campus.scoreDetails.tuition} />
-            </div>
-          )}
+          <ScoreRing score={campus.score} />
         </div>
+
+        <CampusCard campus={campus} showScore={false} />
+
+        <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setExpanded(prev => !prev)}
+            className="inline-flex items-center gap-1 min-h-[44px] px-2 text-small font-semibold text-primary hover:text-primary-hover"
+          >
+            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            {expanded ? 'Sembunyikan' : 'Rincian'} Bobot
+          </button>
+
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="soft" size="sm" onClick={handleShare}>
+              <Share2 className="w-3.5 h-3.5" /> Bagikan
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/bandingkan?campuses=${campus.id}`}>
+                <GitCompare className="w-3.5 h-3.5" /> Bandingkan
+              </Link>
+            </Button>
+          </div>
+        </div>
+
+        {expanded && campus.scoreDetails && (
+          <div className="space-y-2.5 p-4 bg-primary-softer rounded-2xl border border-border">
+            <p className="text-small font-semibold text-foreground">Rincian Kecocokan</p>
+            <ScoreDetailBar label="Bidang IT"    value={campus.scoreDetails.itField} />
+            <ScoreDetailBar label="Jurusan"      value={campus.scoreDetails.major} />
+            <ScoreDetailBar label="Lokasi"       value={campus.scoreDetails.location} />
+            <ScoreDetailBar label="Akreditasi"   value={campus.scoreDetails.accreditation} />
+            <ScoreDetailBar label="Biaya Kuliah" value={campus.scoreDetails.tuition} />
+          </div>
+        )}
       </CardContent>
     </Card>
   )
 }
 
-// ─── Recommendation results grid with pagination ───────────────────
-function RecommendationResults({ results, prefs }) {
+function RecommendationResults({ results }) {
   const {
     page, setPage, perPage, changePerPage,
     totalItems, totalPages, pageData, start, end,
@@ -104,158 +139,53 @@ function RecommendationResults({ results, prefs }) {
 
   if (results.length === 0) {
     return (
-      <Card className="border-dashed border-2 border-blue-200">
-        <CardContent className="py-16 text-center">
-          <Search className="w-12 h-12 text-blue-200 mx-auto mb-4" />
-          <h3 className="font-display font-semibold text-lg mb-2">Tidak Ada Hasil</h3>
-          <p className="text-muted-foreground text-sm">Coba perluas preferensimu untuk mendapatkan lebih banyak rekomendasi.</p>
+      <Card>
+        <CardContent className="py-14 text-center space-y-3">
+          <Search className="w-10 h-10 text-primary mx-auto" />
+          <h3 className="text-h3 font-display">Tidak Ada Hasil</h3>
+          <p className="text-body text-muted-foreground">Coba perluas preferensimu untuk mendapatkan rekomendasi.</p>
         </CardContent>
       </Card>
     )
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h2 className="font-display font-bold text-xl">{results.length} Kampus Ditemukan</h2>
-          <p className="text-muted-foreground text-sm">Halaman {page}/{totalPages} · diurutkan skor tertinggi</p>
+          <h2 className="text-h3 font-display text-foreground">Hasil Rekomendasi ({totalItems})</h2>
+          <p className="text-small text-muted-foreground">Diurutkan berdasarkan skor kecocokan tertinggi</p>
         </div>
-        <div className="flex items-center gap-3">
-          {prefs.itInterests?.length > 0 && (
-            <div className="hidden sm:flex flex-wrap gap-1">
-              {prefs.itInterests.slice(0, 2).map(f => <Badge key={f} variant="info" className="text-xs">{f}</Badge>)}
-              {prefs.itInterests.length > 2 && <Badge variant="secondary" className="text-xs">+{prefs.itInterests.length - 2}</Badge>}
-            </div>
-          )}
-          <GridPerPageSelector value={perPage} onChange={changePerPage} />
-        </div>
+        <GridPerPageSelector value={perPage} onChange={changePerPage} />
       </div>
 
-      <AdInline page="rekomendasi" />
+      <AdCard page="rekomendasi" />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-        {pageData.slice(0, Math.ceil(perPage / 2)).map((campus, i) => (
-          <RecommendationResultCard key={campus.id} campus={campus} rank={start + i + 1} />
-        ))}
-      </div>
-
-      {pageData.length > Math.ceil(perPage / 2) && (
-        <>
-          <AdCard page="rekomendasi" />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            {pageData.slice(Math.ceil(perPage / 2)).map((campus, i) => (
-              <RecommendationResultCard key={campus.id} campus={campus} rank={start + Math.ceil(perPage / 2) + i + 1} />
-            ))}
-          </div>
-        </>
-      )}
-
-      <PaginationBar page={page} setPage={setPage} totalPages={totalPages}
-        totalItems={totalItems} start={start} end={end} />
-    </div>
-  )
-}
-
-// ─── Empty state: database kampus kosong ───────────────────────────
-function NoCampusDataState() {
-  return (
-    <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
-      {/* Illustration */}
-      <div className="relative mb-8">
-        <div className="absolute inset-0 rounded-full bg-blue-100/40 blur-2xl scale-150 pointer-events-none" />
-        <motion.div
-          className="relative w-32 h-32 rounded-3xl bg-gradient-to-br from-blue-50 to-sky-100 border-2 border-blue-200/60 flex items-center justify-center shadow-lg"
-          animate={{ y: [0, -6, 0] }}
-          transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-        >
-          <Building2 className="w-16 h-16 text-blue-200" />
-        </motion.div>
-        {/* Floating dots */}
-        {[
-          { top: '0%',  left: '-15%', delay: 0   },
-          { top: '60%', left: '108%', delay: 0.6 },
-          { top: '90%', left: '15%',  delay: 1.2 },
-        ].map((pos, i) => (
-          <motion.div
-            key={i}
-            className="absolute w-3 h-3 rounded-full bg-blue-200/70"
-            style={{ top: pos.top, left: pos.left }}
-            animate={{ scale: [1, 1.5, 1], opacity: [0.4, 0.9, 0.4] }}
-            transition={{ duration: 2.5, repeat: Infinity, delay: pos.delay }}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {pageData.map((campus, idx) => (
+          <RecommendationResultCard
+            key={campus.id}
+            campus={campus}
+            rank={(page - 1) * perPage + idx + 1}
           />
         ))}
       </div>
 
-      <h2 className="font-display font-extrabold text-2xl text-foreground mb-3">
-        Data Kampus Belum Tersedia
-      </h2>
-      <p className="text-muted-foreground text-sm max-w-sm leading-relaxed mb-2">
-        Sistem rekomendasi membutuhkan data kampus untuk bekerja. Database kampus masih kosong atau sedang dimuat.
-      </p>
-      <p className="text-xs text-muted-foreground/60 mb-8">
-        Jika kamu admin, tambahkan data kampus terlebih dahulu melalui dashboard.
-      </p>
-
-      <div className="flex flex-col sm:flex-row gap-3 mb-10">
-        <Button variant="outline" className="gap-2" onClick={() => window.location.reload()}>
-          <RefreshCw className="w-4 h-4" /> Muat Ulang
-        </Button>
-        <Button asChild variant="gradient" className="gap-2">
-          <Link to="/kampus">
-            <Building2 className="w-4 h-4" /> Lihat Halaman Kampus
-          </Link>
-        </Button>
-      </div>
-
-      {/* Tip cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-lg text-left">
-        {[
-          { emoji: '⏳', title: 'Sedang Dipersiapkan', desc: 'Admin sedang menambahkan data kampus ke dalam sistem.' },
-          { emoji: '🔄', title: 'Coba Lagi', desc: 'Muat ulang halaman beberapa saat lagi untuk mengecek kembali.' },
-          { emoji: '📬', title: 'Hubungi Admin', desc: 'Jika kamu admin, login ke dashboard untuk menambah data kampus.' },
-        ].map(tip => (
-          <div key={tip.title} className="bg-white/80 rounded-2xl p-4 border border-blue-100/60 shadow-sm">
-            <div className="text-2xl mb-2">{tip.emoji}</div>
-            <p className="font-semibold text-xs text-foreground mb-1">{tip.title}</p>
-            <p className="text-xs text-muted-foreground leading-relaxed">{tip.desc}</p>
-          </div>
-        ))}
-      </div>
+      <PaginationBar
+        page={page} setPage={setPage}
+        totalPages={totalPages} totalItems={totalItems}
+        start={start} end={end}
+      />
     </div>
   )
 }
 
-// ─── Loading skeleton for the form panel ──────────────────────────
-function FormSkeleton() {
-  return (
-    <Card className="sticky top-20 border-blue-100/60 shadow-lg">
-      <CardHeader className="pb-4">
-        <Skeleton className="h-6 w-40 mb-2" />
-        <Skeleton className="h-4 w-56" />
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="space-y-2">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-10 w-full rounded-lg" />
-          </div>
-        ))}
-        <Skeleton className="h-10 w-full rounded-lg" />
-      </CardContent>
-    </Card>
-  )
-}
-
-// ══════════════════════════════════════════════════════════════════
 export default function RecommendationPage() {
   const [searchParams] = useSearchParams()
-  const [campuses, setCampuses] = useState([])
-  const [majors, setMajors]     = useState([])
-  const [results, setResults]   = useState([])
+  const [step, setStep] = useState(1)
+  const [results, setResults] = useState([])
   const [hasSearched, setHasSearched] = useState(false)
-  const [loading, setLoading]   = useState(true)   // initial data load
-  const [searching, setSearching] = useState(false) // recommendation search
+  const [searching, setSearching] = useState(false)
   const [validationError, setValidationError] = useState('')
   const [rateLimited, setRateLimited] = useState(false)
 
@@ -267,21 +197,17 @@ export default function RecommendationPage() {
     tuitionRange: 'any',
   })
 
-  // Load campus + major data on mount
-  useEffect(() => {
-    setLoading(true)
-    Promise.all([getCampuses(), getMajors()]).then(([c, m]) => {
-      setCampuses(c.data || [])
-      setMajors(m.data || [])
-      setLoading(false)
-    })
-  }, [])
+  const campusesQuery = useCampusesQuery()
+  const majorsQuery   = useMajorsQuery()
+  const campuses = campusesQuery.data?.data || []
+  const majors   = majorsQuery.data?.data || []
+  const loading  = campusesQuery.isLoading || majorsQuery.isLoading
 
-  // Auto-search if field param is present and data is loaded
   useEffect(() => {
     if (searchParams.get('field') && campuses.length > 0 && !hasSearched) {
       handleSearch()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campuses.length])
 
   const isDatabaseEmpty = !loading && campuses.length === 0
@@ -296,16 +222,6 @@ export default function RecommendationPage() {
     )
   }
 
-  function countFilledPrefs() {
-    let count = 0
-    if (prefs.majorInterest) count++
-    if (prefs.itInterests.length > 0) count++
-    if (prefs.location !== 'Semua Provinsi') count++
-    if (prefs.accreditation !== 'any') count++
-    if (prefs.tuitionRange !== 'any') count++
-    return count
-  }
-
   function toggleItField(field) {
     setValidationError('')
     setPrefs(p => ({
@@ -318,7 +234,7 @@ export default function RecommendationPage() {
 
   function handleSearch() {
     if (!isFormValid()) {
-      setValidationError('Pilih minimal satu preferensi terlebih dahulu untuk mendapatkan rekomendasi.')
+      setValidationError('Pilih minimal satu preferensi terlebih dahulu.')
       return
     }
     if (!checkRateLimit('recommendation', 15, 60000)) {
@@ -337,7 +253,7 @@ export default function RecommendationPage() {
       setHasSearched(true)
       setSearching(false)
       logRecommendation(safe, recs)
-    }, 600)
+    }, 350)
   }
 
   function handleReset() {
@@ -346,280 +262,242 @@ export default function RecommendationPage() {
     setHasSearched(false)
     setValidationError('')
     setRateLimited(false)
+    setStep(1)
   }
 
-  const filled = countFilledPrefs()
-  const remaining = getRateLimitRemaining('recommendation', 15, 60000)
+  const STEP_TITLES = [
+    'Minat Jurusan & Bidang IT',
+    'Lokasi & Akreditasi',
+    'Kisaran Biaya Kuliah',
+  ]
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-blue-50/30 to-white">
-      <NotificationBar page="rekomendasi" />
-      <AdBanner page="rekomendasi" />
-
-      {/* ── Header ── */}
-      <div className="gradient-primary text-white py-12">
-        <div className="container mx-auto px-4 text-center">
-          <div className="inline-flex items-center gap-2 bg-white/20 rounded-full px-4 py-1.5 text-sm mb-4">
-            <Sparkles className="w-4 h-4" />Content Based Filtering
-          </div>
-          <h1 className="font-display font-extrabold text-3xl md:text-4xl mb-3">Rekomendasi Kampus IT</h1>
-          <p className="text-blue-100 max-w-xl mx-auto">
+    <div className="min-h-screen bg-background pb-24 lg:pb-12">
+      <section className="hero-gradient py-10 md:py-14 border-b border-border">
+        <div className="page-container text-center space-y-3">
+          <Badge variant="pill" icon={Sparkles}>Content-Based Filtering</Badge>
+          <h1 className="text-h2 font-display text-foreground">
+            Rekomendasi <span className="title-accent">Kampus IT</span>
+          </h1>
+          <p className="text-body-lg text-muted-foreground max-w-xl mx-auto">
             {isDatabaseEmpty
-              ? 'Database kampus sedang dipersiapkan oleh administrator'
-              : 'Isi minimal satu preferensi untuk mendapatkan rekomendasi kampus yang paling cocok'}
+              ? 'Database kampus sedang dipersiapkan oleh administrator.'
+              : 'Isi preferensimu dalam 3 langkah singkat untuk melihat skor kecocokan kampus.'}
           </p>
         </div>
-      </div>
+      </section>
 
-      <div className="container mx-auto px-4 py-10">
-
-        {/* ── Database empty: full-width state ── */}
+      <div className="page-container py-8 space-y-6">
+        <NotificationBar page="rekomendasi" />
+        <AdBanner page="rekomendasi" />
         {isDatabaseEmpty ? (
-          <NoCampusDataState />
+          <Card className="max-w-md mx-auto">
+            <CardContent className="p-8 text-center space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mx-auto">
+                <Building2 className="w-8 h-8" />
+              </div>
+              <h2 className="text-h3 font-display">Data Kampus Belum Tersedia</h2>
+              <p className="text-body text-muted-foreground">Belum ada data kampus untuk dianalisis.</p>
+              <Button variant="outline" onClick={() => window.location.reload()}>
+                <RefreshCw className="w-4 h-4" /> Muat Ulang
+              </Button>
+            </CardContent>
+          </Card>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Form Column */}
+            <div className="lg:col-span-5">
+              <Card>
+                <CardHeader className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="sr-only">Formulir Preferensi</h2>
+                    <CardTitle>Preferensimu</CardTitle>
+                    <span className="lg:hidden text-small font-semibold text-primary">
+                      Langkah {step} / 3
+                    </span>
+                  </div>
+                  <div className="lg:hidden space-y-1.5">
+                    <Progress value={(step / 3) * 100} className="h-2" aria-label={`Langkah ${step} dari 3`} />
+                    <p className="text-small text-muted-foreground">{STEP_TITLES[step - 1]}</p>
+                  </div>
+                  <CardDescription className="hidden lg:block">
+                    Pilih minimal satu kriteria untuk menghitung kecocokan.
+                  </CardDescription>
+                </CardHeader>
 
-            {/* ── Preference Form (left panel) ── */}
-            <div className="lg:col-span-4">
-              {loading ? (
-                <FormSkeleton />
-              ) : (
-                <Card className="sticky top-20 border-blue-100/60 shadow-lg">
-                  <CardHeader className="pb-4">
-                    <CardTitle className="flex items-center gap-2 text-lg">
-                      <Filter className="w-5 h-5 text-primary" />Preferensi Kamu
-                    </CardTitle>
-                    <CardDescription>
-                      {filled === 0
-                        ? 'Isi minimal satu preferensi untuk mulai'
-                        : `${filled} preferensi dipilih — semakin banyak semakin akurat`}
-                    </CardDescription>
-
-                    {/* Progress bar kelengkapan preferensi */}
-                    <div className="mt-2 space-y-1">
-                      <div className="flex justify-between text-xs text-muted-foreground">
-                        <span>Kelengkapan preferensi</span>
-                        <span>{filled}/5</span>
-                      </div>
-                      <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className={cn("h-full rounded-full transition-all duration-500",
-                            filled >= 4 ? 'bg-emerald-500' : filled >= 2 ? 'bg-blue-500' : 'bg-amber-400'
-                          )}
-                          style={{ width: `${(filled / 5) * 100}%` }}
-                        />
-                      </div>
-                    </div>
-                  </CardHeader>
-
-                  <CardContent className="space-y-5">
-                    {/* Validation error */}
-                    {validationError && (
-                      <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
-                        <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                        <span>{validationError}</span>
-                      </div>
-                    )}
-
-                    {/* Rate limit warning */}
-                    {rateLimited && (
-                      <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-700">
-                        <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                        <span>Terlalu banyak pencarian. Tunggu sebentar dan coba lagi.</span>
-                      </div>
-                    )}
-
-                    {/* Major */}
-                    <div className="space-y-2">
-                      <Label className="flex items-center gap-1.5">
-                        Jurusan yang Diminati
-                        <span className="text-xs text-muted-foreground font-normal">(opsional)</span>
-                      </Label>
-                      <Select value={prefs.majorInterest} onValueChange={v => { setPrefs(p => ({ ...p, majorInterest: v })); setValidationError('') }}>
-                        <SelectTrigger><SelectValue placeholder="Pilih jurusan..." /></SelectTrigger>
+                <CardContent className="space-y-6">
+                  {/* Step 1: Jurusan & Bidang IT */}
+                  <div className={cn('space-y-4', step !== 1 && 'hidden lg:block')}>
+                    <div className="space-y-1.5">
+                      <Label>Minat Jurusan</Label>
+                      <Select
+                        value={prefs.majorInterest || 'any'}
+                        onValueChange={v => { setValidationError(''); setPrefs(p => ({ ...p, majorInterest: v === 'any' ? '' : v })) }}
+                      >
+                        <SelectTrigger aria-label="Minat Jurusan"><SelectValue placeholder="Semua Jurusan" /></SelectTrigger>
                         <SelectContent>
+                          <SelectItem value="any">Semua Jurusan</SelectItem>
                           {DEGREE_OPTIONS.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
 
-                    <Separator />
-
-                    {/* IT Fields */}
-                    <div className="space-y-3">
-                      <Label className="flex items-center gap-1.5">
-                        Minat Bidang IT
-                        {prefs.itInterests.length > 0 && (
-                          <Badge variant="info" className="text-xs">{prefs.itInterests.length} dipilih</Badge>
-                        )}
-                      </Label>
-                      <div className="grid grid-cols-2 gap-2">
-                        {IT_FIELDS.map(field => (
-                          <label key={field} className={cn(
-                            "flex items-center gap-2 p-2.5 rounded-lg border-2 cursor-pointer transition-all text-xs font-medium select-none",
-                            prefs.itInterests.includes(field)
-                              ? 'border-primary bg-primary/5 text-primary'
-                              : 'border-border hover:border-blue-200 text-muted-foreground hover:bg-muted/50'
-                          )}>
-                            <Checkbox checked={prefs.itInterests.includes(field)} onCheckedChange={() => toggleItField(field)} />
-                            <span className="truncate">{field}</span>
-                          </label>
-                        ))}
+                    <div className="space-y-2">
+                      <Label>Minat Bidang IT</Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {IT_FIELDS.map(field => {
+                          const checked = prefs.itInterests.includes(field)
+                          return (
+                            <label
+                              key={field}
+                              className={cn(
+                                'flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-xl border cursor-pointer text-small transition-colors',
+                                checked ? 'border-primary bg-primary-soft text-primary font-semibold' : 'border-border bg-white text-foreground hover:bg-primary-softer'
+                              )}
+                            >
+                              <Checkbox checked={checked} onCheckedChange={() => toggleItField(field)} />
+                              <span className="truncate">{field}</span>
+                            </label>
+                          )
+                        })}
                       </div>
                     </div>
+                  </div>
 
-                    <Separator />
-
-                    {/* Location */}
-                    <div className="space-y-2">
-                      <Label>Lokasi Kampus</Label>
-                      <Select value={prefs.location} onValueChange={v => { setPrefs(p => ({ ...p, location: v })); setValidationError('') }}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                  {/* Step 2: Lokasi & Akreditasi */}
+                  <div className={cn('space-y-4', step !== 2 && 'hidden lg:block')}>
+                    <div className="space-y-1.5">
+                      <Label>Lokasi Provinsi</Label>
+                      <Select
+                        value={prefs.location}
+                        onValueChange={v => { setValidationError(''); setPrefs(p => ({ ...p, location: v })) }}
+                      >
+                        <SelectTrigger aria-label="Lokasi Provinsi"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {PROVINCES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
 
-                    {/* Accreditation */}
-                    <div className="space-y-2">
-                      <Label>Akreditasi Minimum</Label>
-                      <Select value={prefs.accreditation} onValueChange={v => { setPrefs(p => ({ ...p, accreditation: v })); setValidationError('') }}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                    <div className="space-y-1.5">
+                      <Label>Akreditasi Kampus</Label>
+                      <Select
+                        value={prefs.accreditation}
+                        onValueChange={v => { setValidationError(''); setPrefs(p => ({ ...p, accreditation: v })) }}
+                      >
+                        <SelectTrigger aria-label="Akreditasi Kampus"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {ACCREDITATION_OPTIONS.map(a => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
+                  </div>
 
-                    {/* Tuition */}
-                    <div className="space-y-2">
-                      <Label>Biaya Kuliah per Semester</Label>
-                      <Select value={prefs.tuitionRange} onValueChange={v => { setPrefs(p => ({ ...p, tuitionRange: v })); setValidationError('') }}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                  {/* Step 3: Biaya Kuliah */}
+                  <div className={cn('space-y-4', step !== 3 && 'hidden lg:block')}>
+                    <div className="space-y-1.5">
+                      <Label>Kisaran Biaya / Semester</Label>
+                      <Select
+                        value={prefs.tuitionRange}
+                        onValueChange={v => { setValidationError(''); setPrefs(p => ({ ...p, tuitionRange: v })) }}
+                      >
+                        <SelectTrigger aria-label="Kisaran Biaya per Semester"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {TUITION_RANGES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
-
-                    {/* Action buttons */}
-                    <div className="flex gap-2 pt-2">
-                      <Button
-                        onClick={handleSearch}
-                        variant={isFormValid() ? 'gradient' : 'secondary'}
-                        className="flex-1 gap-2 relative"
-                        disabled={searching || rateLimited}
-                        title={!isFormValid() ? 'Pilih minimal satu preferensi terlebih dahulu' : ''}
-                      >
-                        {searching ? (
-                          <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />Menganalisis...</>
-                        ) : (
-                          <><Search className="w-4 h-4" />Cari Kampus</>
-                        )}
-                      </Button>
-                      {hasSearched && (
-                        <Button onClick={handleReset} variant="outline" size="icon">
-                          <RotateCcw className="w-4 h-4" />
-                        </Button>
-                      )}
-                    </div>
-
-                    {!isFormValid() && (
-                      <p className="text-xs text-center text-muted-foreground">
-                        ☝️ Pilih minimal satu preferensi di atas
-                      </p>
-                    )}
-
-                    {remaining < 5 && remaining > 0 && (
-                      <p className="text-xs text-center text-amber-600">
-                        Sisa {remaining} pencarian dalam 1 menit
-                      </p>
-                    )}
-
-                    <div className="flex gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100">
-                      <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
-                      <p className="text-xs text-blue-700 leading-relaxed">
-                        Semakin banyak preferensi yang diisi, semakin akurat rekomendasinya.
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
-
-            {/* ── Results (right panel) ── */}
-            <div className="lg:col-span-8">
-              {/* Initial idle state */}
-              {!hasSearched && !searching && (
-                <div className="flex flex-col items-center justify-center py-20 text-center">
-                  <div className="w-20 h-20 gradient-primary rounded-3xl flex items-center justify-center mb-6 shadow-xl animate-float">
-                    <Sparkles className="w-10 h-10 text-white" />
                   </div>
-                  <h2 className="font-display font-bold text-2xl mb-3">Siap Mencari Kampusmu?</h2>
-                  <p className="text-muted-foreground max-w-sm mb-2">
-                    Isi minimal satu preferensi di sebelah kiri, lalu klik "Cari Kampus".
-                  </p>
 
-                  {/* Jumlah kampus tersedia */}
-                  {!loading && campuses.length > 0 && (
-                    <div className="mt-4 inline-flex items-center gap-2 bg-blue-50 border border-blue-200 text-blue-700 rounded-full px-4 py-2 text-sm font-medium">
-                      <Building2 className="w-4 h-4" />
-                      {campuses.length} kampus tersedia untuk direkomendasikan
+                  {validationError && (
+                    <div className="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-small text-red-600">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                      <span>{validationError}</span>
                     </div>
                   )}
 
-                  <div className="flex flex-wrap justify-center gap-2 mt-6">
-                    {['Bidang IT', 'Lokasi', 'Akreditasi', 'Jurusan', 'Biaya'].map(hint => (
-                      <span key={hint} className="text-xs px-3 py-1.5 bg-blue-50 text-blue-700 rounded-full border border-blue-200">
-                        {hint}
-                      </span>
-                    ))}
+                  {rateLimited && (
+                    <div className="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-small text-amber-700">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                      <span>Terlalu banyak permintaan. Tunggu beberapa detik.</span>
+                    </div>
+                  )}
+
+                  {/* Desktop actions */}
+                  <div className="hidden lg:flex gap-2.5 pt-2">
+                    <Button className="flex-1" onClick={handleSearch} disabled={searching || loading}>
+                      <Sparkles className="w-4 h-4" />
+                      {searching ? 'Menganalisis...' : 'Cari Rekomendasi'}
+                    </Button>
+                    {hasSearched && (
+                      <Button variant="outline" size="icon" onClick={handleReset} aria-label="Reset preferensi">
+                        <RotateCcw className="w-4 h-4" />
+                      </Button>
+                    )}
                   </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Results Column */}
+            <div className="lg:col-span-7">
+              {searching || loading ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="card-soft p-5 space-y-3">
+                      <Skeleton className="h-8 w-24 rounded-full" />
+                      <Skeleton className="h-14 w-full rounded-2xl" />
+                      <Skeleton className="h-24 w-full rounded-2xl" />
+                    </div>
+                  ))}
                 </div>
-              )}
-
-              {/* Searching/loading state */}
-              {searching && (
-                <div className="flex flex-col items-center justify-center py-20 text-center">
-                  <div className="w-16 h-16 border-4 border-blue-200 border-t-primary rounded-full animate-spin mb-6" />
-                  <h3 className="font-display font-semibold text-lg mb-2">Menganalisis Preferensimu...</h3>
-                  <p className="text-muted-foreground text-sm">Sistem sedang mencocokkan profilmu dengan data kampus</p>
-
-                  {/* Progress indicator */}
-                  <div className="mt-6 flex gap-2">
-                    {['Bidang IT', 'Lokasi', 'Akreditasi', 'Biaya'].map((label, i) => (
-                      <motion.div
-                        key={label}
-                        className="text-xs px-3 py-1.5 bg-blue-100 text-blue-700 rounded-full"
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ delay: i * 0.15 }}
-                      >
-                        ✓ {label}
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Results */}
-              {hasSearched && !searching && (
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key="results"
-                    initial={{ opacity: 0, y: 16 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                  >
-                    <RecommendationResults results={results} prefs={prefs} />
-                  </motion.div>
-                </AnimatePresence>
+              ) : !hasSearched ? (
+                <Card variant="tinted">
+                  <CardContent className="py-14 text-center space-y-3">
+                    <div className="w-14 h-14 rounded-2xl bg-white border border-border text-primary flex items-center justify-center mx-auto shadow-soft">
+                      <Sparkles className="w-7 h-7" />
+                    </div>
+                    <h2 className="text-h3 font-display text-foreground">Siap Menganalisis</h2>
+                    <p className="text-body text-muted-foreground max-w-md mx-auto">
+                      Pilih preferensimu lalu tekan tombol <strong>Cari Rekomendasi</strong> untuk melihat peringkat kampus terbaik.
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <RecommendationResults results={results} />
               )}
             </div>
           </div>
         )}
       </div>
-    </main>
+
+      {/* Sticky Bottom Stepper Bar (Mobile only) */}
+      {!isDatabaseEmpty && (
+        <div
+          className="lg:hidden fixed bottom-14 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-border px-4 py-3 flex items-center gap-2.5 shadow-soft"
+          style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
+        >
+          {step > 1 ? (
+            <Button type="button" variant="outline" onClick={() => setStep(s => s - 1)} className="flex-1">
+              <ArrowLeft className="w-4 h-4" /> Kembali
+            </Button>
+          ) : hasSearched ? (
+            <Button type="button" variant="outline" onClick={handleReset} className="flex-1">
+              <RotateCcw className="w-4 h-4" /> Reset
+            </Button>
+          ) : null}
+
+          {step < 3 ? (
+            <Button type="button" onClick={() => setStep(s => s + 1)} className="flex-1">
+              Lanjut <ArrowRight className="w-4 h-4" />
+            </Button>
+          ) : (
+            <Button type="button" onClick={handleSearch} disabled={searching || loading} className="flex-1">
+              <Sparkles className="w-4 h-4" /> {searching ? 'Menganalisis...' : 'Cari Rekomendasi'}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

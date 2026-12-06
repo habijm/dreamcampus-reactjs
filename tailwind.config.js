@@ -22,6 +22,9 @@ export default {
         foreground: "hsl(var(--foreground))",
         primary: {
           DEFAULT: "hsl(var(--primary))",
+          hover: "hsl(var(--primary-hover))",
+          soft: "hsl(var(--primary-soft))",
+          softer: "hsl(var(--primary-softer))",
           foreground: "hsl(var(--primary-foreground))",
         },
         secondary: {
@@ -79,8 +82,21 @@ export default {
         "float": "float 3s ease-in-out infinite",
       },
       fontFamily: {
-        display: ["'Plus Jakarta Sans'", "sans-serif"],
-        body: ["'DM Sans'", "sans-serif"],
+        display: ["'Plus Jakarta Sans Variable'", "'Plus Jakarta Sans'", "sans-serif"],
+        body: ["'Plus Jakarta Sans Variable'", "'Plus Jakarta Sans'", "sans-serif"],
+      },
+      fontSize: {
+        display: ["clamp(2rem, 6.5vw, 3.75rem)", { lineHeight: "1.1", letterSpacing: "-0.02em", fontWeight: "800" }],
+        h2: ["clamp(1.625rem, 4.5vw, 2.5rem)", { lineHeight: "1.2", fontWeight: "700" }],
+        h3: ["clamp(1.125rem, 2.5vw, 1.375rem)", { lineHeight: "1.3", fontWeight: "600" }],
+        "body-lg": ["1.125rem", { lineHeight: "1.6" }],
+        body: ["1rem", { lineHeight: "1.6" }],
+        small: ["0.875rem", { lineHeight: "1.5" }],
+        caption: ["0.75rem", { lineHeight: "1.4" }],
+      },
+      boxShadow: {
+        soft: "0 10px 30px -12px rgba(37, 99, 235, 0.18)",
+        float: "0 24px 60px -20px rgba(37, 99, 235, 0.28)",
       },
     },
   },

@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { getRoleFromUser, hasPermission } from '@/lib/rbac'
+import { fetchUserRole, hasPermission, isValidRole, ROLES } from '@/lib/rbac'
+import { getSafeErrorMessage } from '@/lib/security'
 
 const AuthContext = createContext(null)
 
@@ -9,28 +10,51 @@ export function AuthProvider({ children }) {
   const [role, setRole] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const requestIdRef = useRef(0)
 
   useEffect(() => {
     let isMounted = true
 
+    async function syncSession(session) {
+      const currentRequestId = ++requestIdRef.current
+      const sessionUser = session?.user ?? null
+
+      if (!sessionUser) {
+        if (isMounted && currentRequestId === requestIdRef.current) {
+          setUser(null)
+          setRole(null)
+          setLoading(false)
+        }
+        return
+      }
+
+      if (isMounted && currentRequestId === requestIdRef.current) {
+        setUser(sessionUser)
+        setLoading(true)
+      }
+
+      const resolvedRole = await fetchUserRole(sessionUser.id)
+
+      if (isMounted && currentRequestId === requestIdRef.current) {
+        setRole(resolvedRole)
+        setLoading(false)
+      }
+    }
+
     async function getInitialSession() {
       try {
         const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-        
+
         if (sessionError) {
-          console.error('Auth session error:', sessionError)
-          setError(sessionError.message)
+          if (isMounted) setError(getSafeErrorMessage(sessionError, 'Gagal memeriksa sesi login.'))
         }
-        
-        if (isMounted) {
-          setUser(session?.user ?? null)
-          setRole(getRoleFromUser(session?.user))
-          setLoading(false)
-        }
+
+        await syncSession(session)
       } catch (err) {
-        console.error('Failed to get session:', err)
         if (isMounted) {
-          setError(err.message)
+          setError(getSafeErrorMessage(err, 'Gagal memeriksa sesi login.'))
+          setUser(null)
+          setRole(null)
           setLoading(false)
         }
       }
@@ -39,12 +63,8 @@ export function AuthProvider({ children }) {
     getInitialSession()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        if (isMounted) {
-          setUser(session?.user ?? null)
-          setRole(getRoleFromUser(session?.user))
-          setLoading(false)
-        }
+      (_event, session) => {
+        syncSession(session)
       }
     )
 
@@ -54,15 +74,25 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  async function signOut() {
+    const { error: signOutError } = await supabase.auth.signOut()
+    if (!signOutError) {
+      setUser(null)
+      setRole(null)
+    }
+    return { error: signOutError }
+  }
+
   const value = {
     user,
     role,
     loading,
     error,
-    isAdmin: role === 'admin',
-    isEditor: role === 'editor' || role === 'admin',
-    isViewer: role !== null,
+    isAdmin: role === ROLES.ADMIN,
+    isEditor: role === ROLES.EDITOR || role === ROLES.ADMIN,
+    isViewer: isValidRole(role),
     hasPermission: (permission) => hasPermission(role, permission),
+    signOut,
   }
 
   return (
@@ -82,10 +112,10 @@ export function useAuth() {
 
 export function RequirePermission({ permission, children, fallback = null }) {
   const { hasPermission } = useAuth()
-  
+
   if (!hasPermission(permission)) {
     return fallback
   }
-  
+
   return children
 }

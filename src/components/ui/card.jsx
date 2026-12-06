@@ -1,8 +1,34 @@
 import * as React from "react"
+import { cva } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
-const Card = React.forwardRef(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("rounded-2xl border border-border/50 bg-card text-card-foreground shadow-sm", className)} {...props} />
+const cardVariants = cva(
+  "rounded-3xl border shadow-soft transition-all duration-200",
+  {
+    variants: {
+      variant: {
+        default: "border-border bg-card text-card-foreground",
+        tinted: "border-border bg-primary-softer text-card-foreground",
+        featured: "border-primary bg-primary text-white shadow-float",
+      },
+      interactive: {
+        true: "cursor-pointer hover:-translate-y-0.5 hover:shadow-float",
+        false: "",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+      interactive: false,
+    },
+  }
+)
+
+const Card = React.forwardRef(({ className, variant, interactive, ...props }, ref) => (
+  <div
+    ref={ref}
+    className={cn(cardVariants({ variant, interactive }), className)}
+    {...props}
+  />
 ))
 Card.displayName = "Card"
 
@@ -12,12 +38,12 @@ const CardHeader = React.forwardRef(({ className, ...props }, ref) => (
 CardHeader.displayName = "CardHeader"
 
 const CardTitle = React.forwardRef(({ className, ...props }, ref) => (
-  <h3 ref={ref} className={cn("text-xl font-bold leading-none tracking-tight font-display", className)} {...props} />
+  <h3 ref={ref} className={cn("text-h3 font-display leading-snug tracking-tight", className)} {...props} />
 ))
 CardTitle.displayName = "CardTitle"
 
 const CardDescription = React.forwardRef(({ className, ...props }, ref) => (
-  <p ref={ref} className={cn("text-sm text-muted-foreground", className)} {...props} />
+  <p ref={ref} className={cn("text-small text-muted-foreground", className)} {...props} />
 ))
 CardDescription.displayName = "CardDescription"
 
@@ -31,4 +57,4 @@ const CardFooter = React.forwardRef(({ className, ...props }, ref) => (
 ))
 CardFooter.displayName = "CardFooter"
 
-export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent }
+export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent, cardVariants }

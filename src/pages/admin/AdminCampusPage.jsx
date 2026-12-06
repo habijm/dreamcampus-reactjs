@@ -1,485 +1,42 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Plus, Pencil, Trash2, Search, Upload,
-  Building2, MapPin, AlertCircle, Trash, X
+  Building2, MapPin, Trash, MoreVertical,
 } from 'lucide-react'
-import { logAction } from '@/lib/auditLog'
-import {
-  getCampuses, createCampus, updateCampus,
-  deleteCampus, uploadLogo, deleteAllCampuses,
-} from '@/lib/services'
-import { moveToRecycleBin, bulkMoveToRecycleBin } from '@/lib/recycleBin'
-import { PROVINCES, IT_FIELDS, ACCREDITATION_OPTIONS } from '@/lib/mockData'
-import { validateCampusInput, sanitizeText, isSafeUrl } from '@/lib/security'
+import { deleteCampus, deleteAllCampuses } from '@/lib/services'
+import { useCampusesQuery } from '@/hooks/useCampusQueries'
+import { getSafeErrorMessage } from '@/lib/security'
 import { usePagination, TablePerPageSelector, PaginationBar } from '@/hooks/usePagination'
-import { getAccreditationColor, cn } from '@/lib/utils'
+import { useDebounce } from '@/hooks/useDebounce'
+import { getAccreditationColor } from '@/lib/utils'
+import { useAuth } from '@/lib/AuthContext'
+import { PERMISSIONS } from '@/lib/rbac'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/misc'
-import { Textarea } from '@/components/ui/misc'
-import { Skeleton } from '@/components/ui/misc'
 import {
+  Skeleton,
   AlertDialog, AlertDialogAction, AlertDialogCancel,
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
-  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/misc'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { toast } from '@/components/ui/toast'
+import { CampusFormPanel } from '@/components/admin/campus/CampusFormPanel'
+import { DeleteAllDialog } from '@/components/admin/campus/DeleteAllDialog'
 
-const EMPTY_FORM = {
-  name: '', short_name: '', location: '', province: 'Jawa Barat',
-  accreditation: 'A', type: 'Swasta', website: '', description: '',
-  min_tuition: 0, max_tuition: 0, established_year: '', student_count: '',
-  it_focus: [], featured: false, logo_url: '',
-}
-
-// ─── Campus Form — rendered inline as a panel/sheet ───────────────
-// Menggunakan panel slide-in sederhana, BUKAN Radix Dialog,
-// untuk menghindari konflik portal rendering.
-function CampusFormPanel({ open, onClose, initialData, onSaved }) {
-  const [form, setForm]           = useState(EMPTY_FORM)
-  const [saving, setSaving]       = useState(false)
-  const [logoFile, setLogoFile]   = useState(null)
-  const [logoPreview, setLogoPreview] = useState(null)
-  const fileRef = useRef()
-
-  // Sync form saat initialData atau open berubah
-  useEffect(() => {
-    if (open) {
-      if (initialData) {
-        setForm({
-          ...EMPTY_FORM,
-          ...initialData,
-          it_focus: Array.isArray(initialData.it_focus) ? initialData.it_focus : [],
-          min_tuition: initialData.min_tuition ?? 0,
-          max_tuition: initialData.max_tuition ?? 0,
-          established_year: initialData.established_year ?? '',
-          student_count: initialData.student_count ?? '',
-          featured: initialData.featured ?? false,
-        })
-        setLogoPreview(initialData.logo_url || null)
-      } else {
-        setForm(EMPTY_FORM)
-        setLogoPreview(null)
-      }
-      setLogoFile(null)
-    }
-  }, [open, initialData])
-
-  if (!open) return null
-
-  function setField(key, val) {
-    setForm(f => ({ ...f, [key]: val }))
-  }
-
-  function toggleItField(field) {
-    setForm(f => ({
-      ...f,
-      it_focus: f.it_focus.includes(field)
-        ? f.it_focus.filter(x => x !== field)
-        : [...f.it_focus, field],
-    }))
-  }
-
-  function handleLogoChange(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setLogoFile(file)
-    setLogoPreview(URL.createObjectURL(file))
-  }
-
-  async function handleSubmit(e) {
-    e.preventDefault()
-    const payload_pre = {
-      ...form,
-      min_tuition:      Number(form.min_tuition) || 0,
-      max_tuition:      Number(form.max_tuition) || 0,
-      established_year: form.established_year ? Number(form.established_year) : null,
-      student_count:    form.student_count    ? Number(form.student_count)    : null,
-    }
-    const errors = validateCampusInput(payload_pre)
-    if (errors.length > 0) {
-      toast({ title: 'Validasi Gagal', description: errors[0], variant: 'destructive' })
-      return
-    }
-    setSaving(true)
-    try {
-      let logo_url = form.logo_url || ''
-      if (logoFile && initialData?.id) {
-        const { url } = await uploadLogo(logoFile, initialData.id)
-        if (url) logo_url = url
-      }
-      const payload = {
-        ...payload_pre,
-        name:        sanitizeText(form.name),
-        short_name:  sanitizeText(form.short_name),
-        location:    sanitizeText(form.location),
-        description: sanitizeText(form.description || '').slice(0, 1000),
-        website:     isSafeUrl(form.website) ? form.website : '',
-        logo_url,
-      }
-      if (initialData?.id) {
-        const { error } = await updateCampus(initialData.id, payload)
-        if (error) throw error
-        await logAction({
-          action: 'UPDATE',
-          tableName: 'campuses',
-          recordId: initialData.id,
-          oldValue: initialData,
-          newValue: payload,
-        })
-        toast({ title: 'Berhasil', description: 'Kampus berhasil diperbarui', variant: 'success' })
-      } else {
-        const { error } = await createCampus(payload)
-        if (error) throw error
-        toast({ title: 'Berhasil', description: 'Kampus baru berhasil ditambahkan', variant: 'success' })
-      }
-      onSaved()
-      onClose()
-    } catch (err) {
-      toast({
-        title: 'Gagal Menyimpan',
-        description: err?.message || 'Terjadi kesalahan, coba lagi',
-        variant: 'destructive',
-      })
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <>
-      {/* Overlay */}
-      <div
-        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      {/* Panel */}
-      <div className="fixed inset-y-0 right-0 z-50 w-full sm:max-w-xl bg-white shadow-2xl flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 flex-shrink-0">
-          <div>
-            <h2 className="font-display font-bold text-lg">
-              {initialData ? 'Edit Kampus' : 'Tambah Kampus Baru'}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {initialData ? `ID: ${initialData.id}` : 'Isi semua informasi kampus'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-slate-100 transition-colors"
-          >
-            <X className="w-5 h-5 text-slate-500" />
-          </button>
-        </div>
-
-        {/* Scrollable form body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
-          <form id="campus-form" onSubmit={handleSubmit} className="space-y-5">
-
-            {/* Logo upload */}
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-xl border-2 border-dashed border-blue-200 flex items-center justify-center overflow-hidden bg-blue-50 flex-shrink-0">
-                {logoPreview
-                  ? <img src={logoPreview} alt="logo preview" className="w-full h-full object-contain" />
-                  : <Building2 className="w-6 h-6 text-blue-300" />
-                }
-              </div>
-              <div>
-                <Button
-                  type="button" variant="outline" size="sm" className="gap-1.5"
-                  onClick={() => fileRef.current?.click()}
-                >
-                  <Upload className="w-3.5 h-3.5" /> Upload Logo
-                </Button>
-                <input
-                  ref={fileRef} type="file" accept="image/*"
-                  className="hidden" onChange={handleLogoChange}
-                />
-                <p className="text-xs text-muted-foreground mt-1">PNG, JPG, SVG · maks 2 MB</p>
-              </div>
-            </div>
-
-            {/* Nama + singkatan */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2 space-y-1.5">
-                <Label htmlFor="f-name">Nama Kampus <span className="text-red-500">*</span></Label>
-                <Input
-                  id="f-name"
-                  value={form.name}
-                  onChange={e => setField('name', e.target.value)}
-                  placeholder="Institut Teknologi Bandung"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-short">Singkatan</Label>
-                <Input
-                  id="f-short"
-                  value={form.short_name}
-                  onChange={e => setField('short_name', e.target.value)}
-                  placeholder="ITB"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-type">Jenis</Label>
-                <Select value={form.type} onValueChange={v => setField('type', v)}>
-                  <SelectTrigger id="f-type"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Negeri">Negeri (PTN)</SelectItem>
-                    <SelectItem value="Swasta">Swasta (PTS)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Lokasi */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="f-loc">Kota <span className="text-red-500">*</span></Label>
-                <Input
-                  id="f-loc"
-                  value={form.location}
-                  onChange={e => setField('location', e.target.value)}
-                  placeholder="Bandung"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-prov">Provinsi <span className="text-red-500">*</span></Label>
-                <Select value={form.province} onValueChange={v => setField('province', v)}>
-                  <SelectTrigger id="f-prov"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {PROVINCES.filter(p => p !== 'Semua Provinsi').map(p =>
-                      <SelectItem key={p} value={p}>{p}</SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Akreditasi + biaya */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="f-accr">Akreditasi</Label>
-                <Select value={form.accreditation} onValueChange={v => setField('accreditation', v)}>
-                  <SelectTrigger id="f-accr"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {ACCREDITATION_OPTIONS.filter(a => a.value !== 'any').map(a =>
-                      <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-year">Tahun Berdiri</Label>
-                <Input
-                  id="f-year" type="number"
-                  value={form.established_year}
-                  onChange={e => setField('established_year', e.target.value)}
-                  placeholder="1960"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-min">Biaya Min (Rp/sem)</Label>
-                <Input
-                  id="f-min" type="number" min="0"
-                  value={form.min_tuition}
-                  onChange={e => setField('min_tuition', e.target.value)}
-                  placeholder="0"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-max">Biaya Max (Rp/sem)</Label>
-                <Input
-                  id="f-max" type="number" min="0"
-                  value={form.max_tuition}
-                  onChange={e => setField('max_tuition', e.target.value)}
-                  placeholder="15000000"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-count">Jml. Mahasiswa</Label>
-                <Input
-                  id="f-count" type="number" min="0"
-                  value={form.student_count}
-                  onChange={e => setField('student_count', e.target.value)}
-                  placeholder="20000"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="f-web">Website Resmi</Label>
-                <Input
-                  id="f-web" type="url"
-                  value={form.website}
-                  onChange={e => setField('website', e.target.value)}
-                  placeholder="https://kampus.ac.id"
-                />
-              </div>
-            </div>
-
-            {/* Deskripsi */}
-            <div className="space-y-1.5">
-              <Label htmlFor="f-desc">Deskripsi</Label>
-              <Textarea
-                id="f-desc"
-                value={form.description}
-                onChange={e => setField('description', e.target.value)}
-                rows={3}
-                placeholder="Deskripsi singkat tentang kampus..."
-              />
-            </div>
-
-            {/* Fokus IT */}
-            <div className="space-y-2">
-              <Label>Fokus Bidang IT</Label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {IT_FIELDS.map(field => (
-                  <label
-                    key={field}
-                    className={cn(
-                      'flex items-center gap-2 p-2.5 rounded-xl border-2 cursor-pointer',
-                      'text-xs font-medium select-none transition-all duration-150',
-                      form.it_focus.includes(field)
-                        ? 'border-primary bg-primary/5 text-primary'
-                        : 'border-slate-200 hover:border-blue-300 text-slate-600'
-                    )}
-                  >
-                    <Checkbox
-                      checked={form.it_focus.includes(field)}
-                      onCheckedChange={() => toggleItField(field)}
-                    />
-                    <span className="truncate">{field}</span>
-                  </label>
-                ))}
-              </div>
-              {form.it_focus.length > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  {form.it_focus.length} bidang dipilih: {form.it_focus.join(', ')}
-                </p>
-              )}
-            </div>
-
-            {/* Featured */}
-            <label className="flex items-center gap-3 p-3 rounded-xl border-2 border-slate-200 cursor-pointer hover:border-blue-300 transition-colors">
-              <Checkbox
-                checked={form.featured}
-                onCheckedChange={v => setField('featured', !!v)}
-              />
-              <div>
-                <p className="text-sm font-medium">Tampilkan sebagai Unggulan</p>
-                <p className="text-xs text-muted-foreground">Muncul di halaman utama website</p>
-              </div>
-            </label>
-
-          </form>
-        </div>
-
-        {/* Footer actions */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-200 flex-shrink-0 bg-slate-50/50">
-          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-            Batal
-          </Button>
-          <Button
-            type="submit"
-            form="campus-form"
-            variant="gradient"
-            disabled={saving}
-            className="min-w-[120px]"
-          >
-            {saving
-              ? <span className="flex items-center gap-2">
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Menyimpan...
-                </span>
-              : initialData ? 'Simpan Perubahan' : 'Tambah Kampus'
-            }
-          </Button>
-        </div>
-      </div>
-    </>
-  )
-}
-
-// ─── Delete All Dialog ─────────────────────────────────────────────
-function DeleteAllDialog({ open, onClose, onConfirm, count, loading }) {
-  const [confirmText, setConfirmText] = useState('')
-  const REQUIRED = 'HAPUS SEMUA'
-  useEffect(() => { if (open) setConfirmText('') }, [open])
-  if (!open) return null
-
-  return (
-    <>
-      <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm" onClick={() => { if (!loading) onClose(false) }} />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-red-100 rounded-xl flex items-center justify-center flex-shrink-0">
-              <Trash className="w-5 h-5 text-red-600" />
-            </div>
-            <div>
-              <h3 className="font-display font-bold text-lg text-red-600">Pindahkan Semua ke Recycle Bin</h3>
-              <p className="text-sm text-muted-foreground">{count} kampus akan dipindahkan</p>
-            </div>
-          </div>
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-            <ul className="text-xs text-amber-800 space-y-1">
-              <li>• Semua {count} kampus dipindahkan ke Recycle Bin</li>
-              <li>• Jurusan terkait ikut dipindahkan</li>
-              <li>• Bisa dipulihkan dari menu Recycle Bin (30 hari)</li>
-            </ul>
-          </div>
-          <div className="space-y-2">
-            <Label className="text-sm font-medium">
-              Ketik{' '}
-              <span className="font-mono font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">{REQUIRED}</span>
-              {' '}untuk konfirmasi:
-            </Label>
-            <Input
-              value={confirmText}
-              onChange={e => setConfirmText(e.target.value)}
-              placeholder={REQUIRED}
-              className="font-mono border-red-200 focus-visible:ring-red-400"
-              autoComplete="off"
-              disabled={loading}
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => onClose(false)} disabled={loading}>Batal</Button>
-            <Button
-              onClick={onConfirm}
-              disabled={confirmText !== REQUIRED || loading}
-              className="gap-2 bg-red-600 hover:bg-red-700 text-white"
-            >
-              {loading
-                ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />Memindahkan...</>
-                : <><Trash className="w-4 h-4" />Pindahkan ke Bin</>
-              }
-            </Button>
-          </div>
-        </div>
-      </div>
-    </>
-  )
-}
-
-// ─── Empty States ──────────────────────────────────────────────────
 function EmptyState({ onAdd }) {
   return (
     <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
       <div className="relative mb-6">
-        <div className="w-28 h-28 rounded-3xl bg-gradient-to-br from-blue-100 to-sky-100 border-2 border-blue-200/60 flex items-center justify-center shadow-inner">
-          <Building2 className="w-14 h-14 text-blue-300" />
+        <div className="w-24 h-24 rounded-3xl bg-primary-soft border border-border flex items-center justify-center">
+          <Building2 className="w-12 h-12 text-primary/60" />
         </div>
-        <div className="absolute -top-2 -right-2 w-8 h-8 rounded-full bg-amber-100 border-2 border-amber-200 flex items-center justify-center">
-          <span className="text-xs font-bold text-amber-600">0</span>
+        <div className="absolute -top-2 -right-2 w-8 h-8 rounded-full bg-card border border-border flex items-center justify-center shadow-sm">
+          <span className="text-xs font-bold text-primary">0</span>
         </div>
       </div>
       <h3 className="font-display font-bold text-xl mb-2">Belum Ada Data Kampus</h3>
@@ -487,11 +44,11 @@ function EmptyState({ onAdd }) {
         Database kampus masih kosong. Tambahkan kampus pertama atau import dari file.
       </p>
       <div className="flex flex-col sm:flex-row gap-3">
-        <Button onClick={onAdd} variant="gradient" className="gap-2">
+        <Button onClick={onAdd} className="gap-2">
           <Plus className="w-4 h-4" /> Tambah Kampus Pertama
         </Button>
         <Button asChild variant="outline" className="gap-2">
-          <a href="/admin/import"><Upload className="w-4 h-4" /> Import dari File</a>
+          <Link to="/admin/import"><Upload className="w-4 h-4" /> Import dari File</Link>
         </Button>
       </div>
     </div>
@@ -500,70 +57,68 @@ function EmptyState({ onAdd }) {
 
 function FilterEmptyState({ onReset }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <div className="w-20 h-20 rounded-2xl bg-blue-50 border-2 border-blue-100 flex items-center justify-center mb-5">
-        <Search className="w-9 h-9 text-blue-200" />
+    <div className="flex flex-col items-center justify-center py-14 px-6 text-center">
+      <div className="w-16 h-16 rounded-2xl bg-primary-soft flex items-center justify-center mb-4">
+        <Search className="w-8 h-8 text-primary" />
       </div>
-      <h3 className="font-display font-semibold text-lg mb-2">Kampus Tidak Ditemukan</h3>
-      <p className="text-muted-foreground text-sm mb-5 max-w-xs">Tidak ada kampus yang cocok dengan filter.</p>
-      <Button variant="outline" size="sm" onClick={onReset} className="gap-2">
-        <X className="w-3.5 h-3.5" /> Reset Filter
-      </Button>
+      <h3 className="font-display font-bold text-lg mb-1">Tidak Ada Kampus yang Cocok</h3>
+      <p className="text-muted-foreground text-sm mb-5">
+        Coba ubah kata kunci pencarian atau reset filter.
+      </p>
+      <Button variant="outline" size="sm" onClick={onReset}>Reset Filter</Button>
     </div>
   )
 }
 
-// ══════════════════════════════════════════════════════════════════
 export default function AdminCampusPage() {
-  const [campuses, setCampuses]     = useState([])
-  const [filtered, setFiltered]     = useState([])
-  const [loading, setLoading]       = useState(true)
-  const [search, setSearch]         = useState('')
+  const { hasPermission } = useAuth()
+  const canCreate = hasPermission(PERMISSIONS.CAMPUS_CREATE)
+  const canUpdate = hasPermission(PERMISSIONS.CAMPUS_UPDATE)
+  const canDelete = hasPermission(PERMISSIONS.CAMPUS_DELETE)
+  const canDeleteAll = hasPermission(PERMISSIONS.CAMPUS_DELETE_ALL)
+
+  const [search, setSearch] = useState('')
+  const debouncedSearch = useDebounce(search, 300)
   const [typeFilter, setTypeFilter] = useState('all')
   const [accrFilter, setAccrFilter] = useState('any')
 
-  // Panel state — pisahkan open/editTarget
-  const [panelOpen, setPanelOpen]   = useState(false)
+  const [panelOpen, setPanelOpen] = useState(false)
   const [editTarget, setEditTarget] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [openMenuId, setOpenMenuId] = useState(null)
 
   const [deleteAllOpen, setDeleteAllOpen] = useState(false)
-  const [deletingAll, setDeletingAll]     = useState(false)
+  const [deletingAll, setDeletingAll] = useState(false)
 
   const hasFilter = search || typeFilter !== 'all' || accrFilter !== 'any'
 
+  const [serverData, setServerData] = useState([])
+  const [serverTotal, setServerTotal] = useState(0)
+
   const { page, setPage, perPage, changePerPage, totalItems, totalPages, pageData, start, end } =
-    usePagination({ data: filtered, defaultPerPage: 10, storageKey: 'admin-campus' })
+    usePagination({ data: serverData, defaultPerPage: 10, storageKey: 'admin-campus', serverTotal })
 
-  async function load() {
-    setLoading(true)
-    try {
-      const { data, error } = await getCampuses()
-      if (error) throw error
-      setCampuses(data || [])
-    } catch {
-      toast({ title: 'Gagal memuat data', description: 'Coba refresh halaman', variant: 'destructive' })
-      setCampuses([])
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => { load() }, [])
+  const { data: queryRes, isLoading: loading, refetch: load } = useCampusesQuery({
+    page,
+    perPage,
+    search: debouncedSearch,
+    type: typeFilter,
+    accreditation: accrFilter,
+  })
 
   useEffect(() => {
-    let result = [...campuses]
-    if (search) {
-      const q = search.toLowerCase()
-      result = result.filter(c =>
-        c.name?.toLowerCase().includes(q) ||
-        c.location?.toLowerCase().includes(q) ||
-        c.short_name?.toLowerCase().includes(q)
-      )
+    if (queryRes) {
+      setServerData(queryRes.data || [])
+      setServerTotal(queryRes.count || 0)
     }
-    if (typeFilter !== 'all') result = result.filter(c => c.type === typeFilter)
-    if (accrFilter !== 'any') result = result.filter(c => c.accreditation === accrFilter)
-    setFiltered(result)
-  }, [search, typeFilter, accrFilter, campuses])
+  }, [queryRes])
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, typeFilter, accrFilter, setPage])
+
+  const campuses = serverData
+  const filtered = serverData
 
   function openAdd() {
     setEditTarget(null)
@@ -571,13 +126,13 @@ export default function AdminCampusPage() {
   }
 
   function openEdit(campus) {
-    setEditTarget({ ...campus }) // snapshot supaya tidak mutate state
+    setOpenMenuId(null)
+    setEditTarget({ ...campus })
     setPanelOpen(true)
   }
 
   function closePanel() {
     setPanelOpen(false)
-    // Delay clear editTarget agar animasi tidak rusak
     setTimeout(() => setEditTarget(null), 300)
   }
 
@@ -588,30 +143,29 @@ export default function AdminCampusPage() {
   }
 
   async function handleDelete(campus) {
+    if (!campus) return
     try {
-      moveToRecycleBin('campus', campus, campus.name, `${campus.location}, ${campus.province} · ${campus.type}`)
       const { error } = await deleteCampus(campus.id)
       if (error) throw error
-      setCampuses(prev => prev.filter(c => c.id !== campus.id))
+      await load()
       toast({ title: 'Dipindahkan ke Recycle Bin', description: `${campus.name} bisa dipulihkan dari Recycle Bin`, variant: 'success' })
     } catch (err) {
-      toast({ title: 'Gagal menghapus', description: err?.message || 'Coba lagi', variant: 'destructive' })
+      toast({ title: 'Gagal menghapus', description: getSafeErrorMessage(err, 'Gagal menghapus kampus. Coba lagi.'), variant: 'destructive' })
+    } finally {
+      setDeleteTarget(null)
     }
   }
 
   async function handleDeleteAll() {
     setDeletingAll(true)
     try {
-      bulkMoveToRecycleBin('campus', campuses.map(c => ({
-        data: c, label: c.name, meta: `${c.location}, ${c.province} · ${c.type}`,
-      })))
       const { error } = await deleteAllCampuses()
       if (error) throw error
-      setCampuses([])
+      await load()
       setDeleteAllOpen(false)
       toast({ title: 'Semua Kampus Dipindahkan ke Recycle Bin', description: `${campuses.length} kampus bisa dipulihkan`, variant: 'success' })
     } catch (err) {
-      toast({ title: 'Gagal', description: err?.message || 'Terjadi kesalahan', variant: 'destructive' })
+      toast({ title: 'Gagal', description: getSafeErrorMessage(err, 'Terjadi kesalahan saat menghapus semua kampus.'), variant: 'destructive' })
     } finally {
       setDeletingAll(false)
     }
@@ -626,30 +180,32 @@ export default function AdminCampusPage() {
           <p className="text-muted-foreground text-sm mt-1">Kelola data kampus IT yang tersedia</p>
         </div>
         <div className="flex items-center gap-2">
-          {campuses.length > 0 && (
+          {canDeleteAll && campuses.length > 0 && (
             <Button variant="outline" size="sm"
-              className="gap-2 text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
+              className="gap-2 text-red-500 border-red-500/30 hover:bg-red-500/10"
               onClick={() => setDeleteAllOpen(true)}>
               <Trash className="w-3.5 h-3.5" /> Hapus Semua
             </Button>
           )}
-          <Button onClick={openAdd} variant="gradient" className="gap-2">
-            <Plus className="w-4 h-4" /> Tambah Kampus
-          </Button>
+          {canCreate && (
+            <Button onClick={openAdd} className="gap-2">
+              <Plus className="w-4 h-4" /> Tambah Kampus
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Card + Table */}
-      <Card className="border-blue-100/60">
+      {/* Card + Table / Mobile Cards */}
+      <Card className="border-border">
         {(campuses.length > 0 || hasFilter) && (
-          <div className="p-4 border-b border-blue-50">
+          <div className="p-4 border-b border-border">
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative flex-1 min-w-[180px]">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input placeholder="Cari kampus..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9 h-9" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input placeholder="Cari kampus..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9 h-10" />
               </div>
               <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger className="w-36 h-9"><SelectValue placeholder="Jenis" /></SelectTrigger>
+                <SelectTrigger className="w-36 h-10"><SelectValue placeholder="Jenis" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Semua Jenis</SelectItem>
                   <SelectItem value="Negeri">Negeri</SelectItem>
@@ -657,7 +213,7 @@ export default function AdminCampusPage() {
                 </SelectContent>
               </Select>
               <Select value={accrFilter} onValueChange={setAccrFilter}>
-                <SelectTrigger className="w-36 h-9"><SelectValue placeholder="Akreditasi" /></SelectTrigger>
+                <SelectTrigger className="w-36 h-10"><SelectValue placeholder="Akreditasi" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="any">Semua Akreditasi</SelectItem>
                   <SelectItem value="Unggul">Unggul</SelectItem>
@@ -668,7 +224,7 @@ export default function AdminCampusPage() {
               </Select>
               <div className="flex items-center gap-2 ml-auto">
                 <TablePerPageSelector value={perPage} onChange={changePerPage} />
-                <Badge variant="secondary" className="whitespace-nowrap">{filtered.length} kampus</Badge>
+                <Badge variant="secondary" className="whitespace-nowrap">{totalItems} kampus</Badge>
               </div>
             </div>
           </div>
@@ -677,113 +233,187 @@ export default function AdminCampusPage() {
         <CardContent className="p-0">
           {loading ? (
             <div className="p-6 space-y-3">
-              {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 w-full rounded-xl" />)}
+              {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-14 w-full rounded-2xl" />)}
             </div>
           ) : campuses.length === 0 ? (
             <EmptyState onAdd={openAdd} />
           ) : filtered.length === 0 ? (
             <FilterEmptyState onReset={resetFilter} />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/30">
-                  <TableHead>Kampus</TableHead>
-                  <TableHead className="hidden sm:table-cell">Lokasi</TableHead>
-                  <TableHead className="hidden md:table-cell">Akreditasi</TableHead>
-                  <TableHead className="hidden lg:table-cell">Jenis</TableHead>
-                  <TableHead className="hidden lg:table-cell">Unggulan</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+            <>
+              {/* Mobile card list (< 768px) */}
+              <div className="md:hidden divide-y divide-border">
                 {pageData.map(campus => (
-                  <TableRow key={campus.id} className="hover:bg-blue-50/30">
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 gradient-primary rounded-lg flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
-                          {campus.short_name?.slice(0, 3) || campus.name?.slice(0, 2) || '?'}
-                        </div>
-                        <div>
-                          <p className="font-semibold text-sm">{campus.name}</p>
-                          <p className="text-xs text-muted-foreground">{campus.short_name}</p>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell text-sm text-muted-foreground">
-                      <div className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
+                  <div key={campus.id} className="p-4 flex items-start gap-3 relative">
+                    <div className="w-10 h-10 bg-primary-soft text-primary rounded-2xl flex items-center justify-center text-xs font-bold flex-shrink-0">
+                      {campus.short_name?.slice(0, 3) || campus.name?.slice(0, 2) || '?'}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-sm text-foreground truncate">{campus.name}</p>
+                      <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5 truncate">
+                        <MapPin className="w-3 h-3 text-primary/70 flex-shrink-0" />
                         {campus.location}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold border ${getAccreditationColor(campus.accreditation)}`}>
+                          {campus.accreditation}
+                        </span>
+                        <Badge variant="secondary" className="text-[11px]">
+                          {campus.type}
+                        </Badge>
+                        {campus.featured && (
+                          <Badge variant="success" className="text-[11px]">Unggulan</Badge>
+                        )}
                       </div>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      <span className={`text-xs px-2 py-0.5 rounded-md font-bold border ${getAccreditationColor(campus.accreditation)}`}>
-                        {campus.accreditation}
-                      </span>
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <Badge variant={campus.type === 'Negeri' ? 'info' : 'secondary'} className="text-xs">
-                        {campus.type}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      {campus.featured
-                        ? <Badge variant="success" className="text-xs">Unggulan</Badge>
-                        : <span className="text-xs text-muted-foreground">—</span>
-                      }
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {/* Edit button */}
+                    </div>
+                    {(canUpdate || canDelete) && (
+                      <div className="relative flex-shrink-0">
                         <Button
-                          variant="ghost" size="icon"
-                          className="h-8 w-8 hover:bg-blue-50 hover:text-primary"
-                          onClick={() => openEdit(campus)}
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Aksi ${campus.name}`}
+                          onClick={() => setOpenMenuId(openMenuId === campus.id ? null : campus.id)}
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <MoreVertical className="w-4 h-4" />
                         </Button>
-                        {/* Delete to bin */}
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-red-50 hover:text-red-600">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Pindahkan ke Recycle Bin?</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                <strong>{campus.name}</strong> akan dipindahkan ke Recycle Bin.
-                                Kamu bisa memulihkannya dalam 30 hari.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Batal</AlertDialogCancel>
-                              <AlertDialogAction
-                                onClick={() => handleDelete(campus)}
-                                className="bg-red-600 hover:bg-red-700">
-                                Pindahkan
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
+                        {openMenuId === campus.id && (
+                          <div className="absolute right-0 top-11 z-20 w-36 bg-card border border-border rounded-2xl shadow-float p-1.5 space-y-1">
+                            {canUpdate && (
+                              <button
+                                type="button"
+                                onClick={() => openEdit(campus)}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-xl hover:bg-primary-soft hover:text-primary text-left"
+                              >
+                                <Pencil className="w-3.5 h-3.5" /> Edit
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => { setOpenMenuId(null); setDeleteTarget(campus) }}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-xl hover:bg-red-500/10 text-red-500 text-left"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Hapus
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </TableCell>
-                  </TableRow>
+                    )}
+                  </div>
                 ))}
-              </TableBody>
-            </Table>
+              </div>
+
+              {/* Desktop table (>= 768px) */}
+              <div className="hidden md:block overflow-x-auto">
+                <Table>
+                  <TableHeader className="sticky top-0 bg-card/95 backdrop-blur z-10">
+                    <TableRow className="bg-primary-softer/70 hover:bg-primary-softer/70">
+                      <TableHead>Kampus</TableHead>
+                      <TableHead>Lokasi</TableHead>
+                      <TableHead>Akreditasi</TableHead>
+                      <TableHead className="hidden lg:table-cell">Jenis</TableHead>
+                      <TableHead className="hidden lg:table-cell">Unggulan</TableHead>
+                      <TableHead className="text-right">Aksi</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pageData.map(campus => (
+                      <TableRow key={campus.id} className="even:bg-primary-softer/30 hover:bg-primary-soft/50 transition-colors">
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 bg-primary-soft text-primary rounded-xl flex items-center justify-center text-xs font-bold flex-shrink-0">
+                              {campus.short_name?.slice(0, 3) || campus.name?.slice(0, 2) || '?'}
+                            </div>
+                            <div>
+                              <p className="font-semibold text-sm text-foreground">{campus.name}</p>
+                              <p className="text-xs text-muted-foreground">{campus.short_name}</p>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">
+                          <div className="flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-primary/70 flex-shrink-0" />
+                            {campus.location}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${getAccreditationColor(campus.accreditation)}`}>
+                            {campus.accreditation}
+                          </span>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          <Badge variant={campus.type === 'Negeri' ? 'info' : 'secondary'} className="text-xs">
+                            {campus.type}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          {campus.featured
+                            ? <Badge variant="success" className="text-xs">Unggulan</Badge>
+                            : <span className="text-xs text-muted-foreground">—</span>
+                          }
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            {canUpdate && (
+                              <Button
+                                variant="ghost" size="icon"
+                                className="h-9 w-9 hover:bg-primary-soft hover:text-primary"
+                                onClick={() => openEdit(campus)}
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                            )}
+                            {canDelete && (
+                              <Button
+                                variant="ghost" size="icon"
+                                className="h-9 w-9 hover:bg-red-500/10 hover:text-red-500"
+                                onClick={() => setDeleteTarget(campus)}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
 
         {!loading && filtered.length > 0 && (
-          <div className="px-4 pb-4">
+          <div className="px-4 py-3 border-t border-border">
             <PaginationBar page={page} setPage={setPage} totalPages={totalPages}
               totalItems={totalItems} start={start} end={end} />
           </div>
         )}
       </Card>
 
-      {/* Slide-in form panel */}
+      {/* Single delete confirmation dialog */}
+      <AlertDialog open={!!deleteTarget} onOpenChange={open => { if (!open) setDeleteTarget(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Pindahkan ke Recycle Bin?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <strong>{deleteTarget?.name}</strong> akan dipindahkan ke Recycle Bin dan dapat dipulihkan dalam 30 hari.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => handleDelete(deleteTarget)}
+              className="bg-red-500 hover:bg-red-600 text-white"
+            >
+              Pindahkan
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Slide-in / bottom-sheet form panel */}
       <CampusFormPanel
         open={panelOpen}
         onClose={closePanel}

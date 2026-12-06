@@ -245,7 +245,7 @@ function JurusanCard({ jurusan, isSelected, onClick }) {
 function DetailPanel({ jurusan }) {
   const Icon = jurusan.icon
   const ref = useRef(null)
-  const inView = useInView(ref, { once: true })
+  const [careerOpen, setCareerOpen] = useState(true)
 
   return (
     <motion.div
@@ -309,8 +309,8 @@ function DetailPanel({ jurusan }) {
           <CardContent>
             <ul className="space-y-1.5">
               {jurusan.fokus.map(f => (
-                <li key={f} className="flex items-start gap-2 text-xs text-muted-foreground">
-                  <span className={cn('w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 bg-gradient-to-br', jurusan.color)} />
+                <li key={f} className="flex items-start gap-2 text-small text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full mt-2 flex-shrink-0 bg-primary" />
                   {f}
                 </li>
               ))}
@@ -318,44 +318,56 @@ function DetailPanel({ jurusan }) {
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200">
+        <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm flex items-center gap-2"><Briefcase className="w-4 h-4 text-primary" />Prospek Karir</CardTitle>
+            <button
+              type="button"
+              onClick={() => setCareerOpen(prev => !prev)}
+              className="w-full flex items-center justify-between min-h-[44px] text-left"
+              aria-expanded={careerOpen}
+            >
+              <span className="font-display font-semibold text-base flex items-center gap-2 text-foreground">
+                <Briefcase className="w-4 h-4 text-primary" /> Prospek Karir
+              </span>
+              {careerOpen ? <ChevronUp className="w-4 h-4 text-primary" /> : <ChevronDown className="w-4 h-4 text-primary" />}
+            </button>
           </CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap gap-1.5">
-              {jurusan.karir.map(k => (
-                <span key={k} className={cn('text-xs px-2 py-1 rounded-lg font-medium border', jurusan.badge, jurusan.border)}>
-                  {k}
-                </span>
-              ))}
-            </div>
-          </CardContent>
+          {careerOpen && (
+            <CardContent>
+              <div className="flex flex-wrap gap-1.5">
+                {jurusan.karir.map(k => (
+                  <Badge key={k} variant="info" className="text-small px-3 py-1">
+                    {k}
+                  </Badge>
+                ))}
+              </div>
+            </CardContent>
+          )}
         </Card>
       </div>
 
       {/* Cocok / Tidak */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
-          <p className="text-xs font-bold text-emerald-800 mb-2 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4" />Cocok untukmu jika...
+        <div className="bg-primary-softer border border-border rounded-2xl p-4">
+          <p className="text-small font-bold text-foreground mb-2 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-primary" />Cocok untukmu jika...
           </p>
           <ul className="space-y-1.5">
             {jurusan.cocokUntuk.map(p => (
-              <li key={p} className="text-xs text-emerald-700 flex items-start gap-2">
-                <span className="text-emerald-500 mt-0.5">✓</span>{p}
+              <li key={p} className="text-small text-muted-foreground flex items-start gap-2">
+                <span className="text-primary mt-0.5">✓</span>{p}
               </li>
             ))}
           </ul>
         </div>
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-4">
-          <p className="text-xs font-bold text-red-800 mb-2 flex items-center gap-1.5">
-            <XCircle className="w-4 h-4" />Kurang cocok jika...
+        <div className="bg-white border border-border rounded-2xl p-4">
+          <p className="text-small font-bold text-foreground mb-2 flex items-center gap-1.5">
+            <XCircle className="w-4 h-4 text-muted-foreground" />Kurang cocok jika...
           </p>
           <ul className="space-y-1.5">
             {jurusan.tidakCocok.map(p => (
-              <li key={p} className="text-xs text-red-700 flex items-start gap-2">
-                <span className="text-red-400 mt-0.5">✗</span>{p}
+              <li key={p} className="text-small text-muted-foreground flex items-start gap-2">
+                <span className="text-muted-foreground mt-0.5">•</span>{p}
               </li>
             ))}
           </ul>
@@ -364,13 +376,13 @@ function DetailPanel({ jurusan }) {
 
       {/* Kampus */}
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-xs text-muted-foreground font-medium">Kampus unggulan:</span>
+        <span className="text-small text-muted-foreground font-medium">Kampus unggulan:</span>
         {jurusan.kampusUnggulan.map(k => (
-          <Badge key={k} variant="secondary" className="text-xs">{k}</Badge>
+          <Badge key={k} variant="secondary" className="text-small">{k}</Badge>
         ))}
       </div>
 
-      <Button asChild variant="gradient" className="gap-2 w-full sm:w-auto">
+      <Button asChild size="lg" className="w-full sm:w-auto">
         <Link to="/rekomendasi">
           <Sparkles className="w-4 h-4" />Cari Kampus dengan Jurusan Ini
         </Link>
@@ -451,70 +463,57 @@ export default function JurusanInfoPage() {
   const selected = JURUSAN_LIST.find(j => j.id === selectedId)
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
+    <div className="min-h-screen bg-background">
       {/* Hero */}
-      <div className="gradient-primary text-white py-14">
-        <div className="container mx-auto px-4 text-center">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <div className="inline-flex items-center gap-2 bg-white/20 rounded-full px-4 py-1.5 text-sm mb-4">
-              <BookOpen className="w-4 h-4" />Panduan Jurusan IT
-            </div>
-            <h1 className="font-display font-extrabold text-3xl md:text-5xl mb-4 leading-tight">
-              Kenali Jurusan IT<br className="hidden md:block" /> Sebelum Memilih
-            </h1>
-            <p className="text-blue-100 max-w-2xl mx-auto text-base leading-relaxed">
-              Bingung bedanya Teknik Informatika, Ilmu Komputer, dan Sistem Informasi? Panduan lengkap ini membantu kamu memilih jurusan yang paling tepat.
-            </p>
-            <div className="flex flex-wrap justify-center gap-3 mt-6">
-              <Button asChild size="sm" className="bg-white text-primary hover:bg-blue-50 gap-1.5">
-                <a href="#bandingkan"><GitCompare className="w-4 h-4" />Bandingkan Semua</a>
-              </Button>
-              <Button asChild size="sm" variant="outline" className="bg-white/10 border-white/30 text-white hover:bg-white/20 gap-1.5">
-                <Link to="/rekomendasi"><Sparkles className="w-4 h-4" />Cari Kampus Cocok</Link>
-              </Button>
-            </div>
-          </motion.div>
+      <section className="hero-gradient py-10 md:py-14 border-b border-border">
+        <div className="page-container text-center space-y-4">
+          <Badge variant="pill" icon={BookOpen}>Panduan Jurusan IT</Badge>
+          <h1 className="text-h2 font-display text-foreground max-w-2xl mx-auto">
+            Kenali <span className="title-accent">Jurusan IT</span> Sebelum Memilih
+          </h1>
+          <p className="text-body-lg text-muted-foreground max-w-2xl mx-auto">
+            Pelajari perbedaan Teknik Informatika, Ilmu Komputer, dan Sistem Informasi untuk memilih jurusan yang paling sesuai.
+          </p>
+          <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
+            <Button asChild variant="outline">
+              <a href="#bandingkan"><GitCompare className="w-4 h-4" />Bandingkan Semua</a>
+            </Button>
+            <Button asChild>
+              <Link to="/rekomendasi"><Sparkles className="w-4 h-4" />Cari Kampus Cocok</Link>
+            </Button>
+          </div>
         </div>
-      </div>
-
-      {/* Quick stats */}
-      <div className="container mx-auto px-4 -mt-5">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {[
-            { label: 'Jurusan IT', value: `${JURUSAN_LIST.length}+`, icon: '🎓' },
-            { label: 'Pilihan Karir', value: '30+', icon: '💼' },
-            { label: 'Kampus IT di Indonesia', value: '200+', icon: '🏛' },
-            { label: 'Gaji rata-rata fresh grad', value: '8 Jt', icon: '💰' },
-          ].map(s => (
-            <motion.div
-              key={s.label}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5 }}
-              className="bg-white rounded-2xl border border-slate-200 p-4 text-center shadow-sm"
-            >
-              <div className="text-2xl mb-1">{s.icon}</div>
-              <div className="font-display font-extrabold text-xl text-gradient">{s.value}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{s.label}</div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
+      </section>
 
       {/* Main: selector + detail */}
-      <div className="container mx-auto px-4 py-12">
-        <div className="mb-8 text-center">
-          <h2 className="font-display font-bold text-2xl md:text-3xl mb-2">Pilih Jurusan untuk Detail Lengkap</h2>
-          <p className="text-muted-foreground text-sm">Klik salah satu jurusan untuk melihat kurikulum, karir, dan apakah cocok untukmu</p>
+      <div className="page-container py-10 space-y-8">
+        <div className="text-center space-y-2">
+          <h2 className="text-h2 font-display">Pilih Jurusan untuk Detail Lengkap</h2>
+          <p className="text-body text-muted-foreground">Pilih salah satu jurusan untuk melihat fokus, prospek karir, dan kecocokan.</p>
+        </div>
+
+        {/* Mobile horizontal chip selector */}
+        <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 pb-2 lg:hidden">
+          {JURUSAN_LIST.map(j => (
+            <button
+              key={j.id}
+              type="button"
+              onClick={() => setSelectedId(j.id)}
+              className={cn(
+                'snap-start flex-shrink-0 min-h-[44px] px-4 py-2 rounded-full text-small font-semibold border transition-colors',
+                selectedId === j.id
+                  ? 'bg-primary text-white border-primary'
+                  : 'bg-white text-foreground border-border hover:bg-primary-softer'
+              )}
+            >
+              {j.singkatan}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Sidebar pilihan jurusan */}
-          <div className="lg:col-span-4 space-y-2">
+          {/* Desktop sidebar pilihan jurusan */}
+          <div className="hidden lg:block lg:col-span-4 space-y-2">
             {JURUSAN_LIST.map(j => (
               <JurusanCard
                 key={j.id}
@@ -535,53 +534,14 @@ export default function JurusanInfoPage() {
       </div>
 
       {/* Tabel Perbandingan */}
-      <div id="bandingkan" className="container mx-auto px-4 pb-16">
-        <div className="mb-8 text-center">
-          <div className="inline-flex items-center gap-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-full px-4 py-1.5 text-sm font-semibold mb-3">
-            <GitCompare className="w-4 h-4" />Perbandingan Lengkap
-          </div>
-          <h2 className="font-display font-bold text-2xl md:text-3xl mb-2">Semua Jurusan Sekilas</h2>
-          <p className="text-muted-foreground text-sm">Lihat dan bandingkan semua jurusan IT secara berdampingan</p>
+      <div id="bandingkan" className="page-container pb-16">
+        <div className="mb-8 text-center space-y-2">
+          <Badge variant="pill" icon={GitCompare}>Perbandingan Lengkap</Badge>
+          <h2 className="text-h2 font-display">Semua Jurusan Sekilas</h2>
+          <p className="text-body text-muted-foreground">Lihat dan bandingkan semua jurusan IT secara berdampingan.</p>
         </div>
         <TabelPerbandingan />
-
-        {/* Legenda */}
-        <div className="mt-4 flex flex-wrap justify-center gap-4 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-emerald-500" />Prospek Karir</span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-red-400" />Tingkat Kesulitan</span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-blue-500" />Intensitas Matematika</span>
-          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-purple-500" />Intensitas Coding</span>
-        </div>
       </div>
-
-      {/* CTA Bottom */}
-      <div className="bg-gradient-to-r from-blue-600 to-sky-600 py-14 text-white text-center">
-        <div className="container mx-auto px-4">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-          >
-            <Star className="w-10 h-10 mx-auto mb-4 text-yellow-300" />
-            <h2 className="font-display font-extrabold text-2xl md:text-3xl mb-3">Sudah Tahu Jurusan Pilihanmu?</h2>
-            <p className="text-blue-100 mb-6 max-w-md mx-auto">
-              Temukan kampus terbaik yang menawarkan jurusan tersebut sesuai lokasi, akreditasi, dan budget-mu.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <Button asChild size="lg" className="bg-white text-primary hover:bg-blue-50 gap-2 font-bold">
-                <Link to="/rekomendasi">
-                  <Sparkles className="w-5 h-5" />Cari Kampus Rekomendasi
-                </Link>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="bg-white/10 border-white/30 text-white hover:bg-white/20 gap-2">
-                <Link to="/kampus">
-                  <ArrowRight className="w-5 h-5" />Lihat Semua Kampus
-                </Link>
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      </div>
-    </main>
+    </div>
   )
 }

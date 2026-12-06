@@ -1,183 +1,130 @@
-import { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Search, Building2, GitCompare, LayoutGrid, List, Layers, Plus, RefreshCw, Inbox } from 'lucide-react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  Search, Building2, GitCompare, LayoutGrid, Layers,
+  RefreshCw, SlidersHorizontal, X,
+} from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/misc'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/misc'
+import { Skeleton } from '@/components/ui/misc'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { CampusCard } from '@/components/campus/CampusCard'
 import { NotificationBar, AdBanner, AdCard, AdInline } from '@/components/ads/AdsComponents'
-import { getCampuses } from '@/lib/services'
+import { useCampusesQuery } from '@/hooks/useCampusQueries'
 import { PROVINCES, ACCREDITATION_OPTIONS } from '@/lib/mockData'
-import { Skeleton } from '@/components/ui/misc'
 import {
   usePagination, useInfiniteScroll,
-  GridPerPageSelector, PaginationBar, InfiniteScrollSentinel
+  GridPerPageSelector, PaginationBar, InfiniteScrollSentinel,
 } from '@/hooks/usePagination'
+import { useDebounce } from '@/hooks/useDebounce'
 import { cn } from '@/lib/utils'
 
-// ─── Skeleton card ─────────────────────────────────────────────────
 function SkeletonCard() {
   return (
-    <div className="rounded-2xl border border-blue-100 p-5 space-y-3 bg-white">
+    <div className="card-soft p-5 space-y-3">
       <div className="flex gap-3">
-        <Skeleton className="w-14 h-14 rounded-xl flex-shrink-0" />
-        <div className="flex-1 space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div>
+        <Skeleton className="w-14 h-14 rounded-2xl flex-shrink-0" />
+        <div className="flex-1 space-y-2">
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-3 w-1/2" />
+        </div>
       </div>
-      <Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-2/3" />
-      <div className="flex gap-1.5"><Skeleton className="h-5 w-16 rounded-full" /><Skeleton className="h-5 w-20 rounded-full" /></div>
-      <Skeleton className="h-9 w-full rounded-lg" />
+      <Skeleton className="h-3 w-full" />
+      <Skeleton className="h-3 w-2/3" />
+      <Skeleton className="h-11 w-full rounded-full" />
     </div>
   )
 }
 
-// ─── True empty state — database kosong ───────────────────────────
 function DatabaseEmptyState() {
   return (
-    <div className="flex flex-col items-center justify-center py-24 px-4 text-center">
-      {/* Animated illustration */}
-      <div className="relative mb-8">
-        {/* Outer glow ring */}
-        <div className="absolute inset-0 rounded-full bg-blue-100/60 blur-2xl scale-150 pointer-events-none" />
-
-        <motion.div
-          className="relative w-32 h-32 rounded-3xl bg-gradient-to-br from-blue-50 to-sky-100 border-2 border-blue-200/60 flex items-center justify-center shadow-lg"
-          animate={{ y: [0, -8, 0] }}
-          transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-        >
-          <Building2 className="w-16 h-16 text-blue-200" />
-        </motion.div>
-
-        {/* Floating dots */}
-        {[
-          { top: '10%', left: '-10%', delay: 0 },
-          { top: '50%', left: '105%', delay: 0.5 },
-          { top: '85%', left: '20%', delay: 1 },
-        ].map((pos, i) => (
-          <motion.div
-            key={i}
-            className="absolute w-3 h-3 rounded-full bg-blue-200/60"
-            style={{ top: pos.top, left: pos.left }}
-            animate={{ scale: [1, 1.4, 1], opacity: [0.4, 0.8, 0.4] }}
-            transition={{ duration: 2, repeat: Infinity, delay: pos.delay }}
-          />
-        ))}
+    <div className="card-soft max-w-md mx-auto p-8 text-center space-y-4">
+      <div className="w-16 h-16 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mx-auto">
+        <Building2 className="w-8 h-8" />
       </div>
-
-      <h2 className="font-display font-extrabold text-2xl md:text-3xl text-foreground mb-3">
-        Belum Ada Kampus
-      </h2>
-      <p className="text-muted-foreground text-base max-w-sm leading-relaxed mb-2">
-        Database kampus masih kosong. Admin perlu menambahkan data kampus terlebih dahulu.
+      <h2 className="text-h3 font-display">Belum Ada Kampus</h2>
+      <p className="text-body text-muted-foreground">
+        Database kampus masih kosong. Coba muat ulang beberapa saat lagi.
       </p>
-      <p className="text-sm text-muted-foreground/70 mb-8">
-        Coba lagi beberapa saat atau hubungi administrator.
-      </p>
-
-      <div className="flex flex-col sm:flex-row gap-3 mb-12">
-        <Button
-          variant="outline"
-          className="gap-2"
-          onClick={() => window.location.reload()}
-        >
+      <div className="flex flex-col sm:flex-row justify-center gap-3 pt-1">
+        <Button variant="outline" onClick={() => window.location.reload()}>
           <RefreshCw className="w-4 h-4" /> Muat Ulang
         </Button>
-        <Button asChild variant="gradient" className="gap-2">
+        <Button asChild>
           <Link to="/rekomendasi">Coba Rekomendasi</Link>
         </Button>
       </div>
-
-      {/* Info cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl text-left">
-        {[
-          {
-            icon: '🏛',
-            title: 'Data Akan Segera Hadir',
-            desc: 'Tim kami sedang mempersiapkan database kampus IT terlengkap untuk kamu.',
-          },
-          {
-            icon: '📬',
-            title: 'Hubungi Admin',
-            desc: 'Jika kamu adalah admin, login ke dashboard untuk mulai menambahkan data kampus.',
-          },
-          {
-            icon: '🔔',
-            title: 'Cek Kembali Nanti',
-            desc: 'Bookmark halaman ini dan kembali lagi. Data baru akan segera ditambahkan.',
-          },
-        ].map(card => (
-          <div
-            key={card.title}
-            className="bg-white/80 rounded-2xl p-4 border border-blue-100/60 shadow-sm"
-          >
-            <div className="text-2xl mb-2">{card.icon}</div>
-            <p className="font-semibold text-sm text-foreground mb-1">{card.title}</p>
-            <p className="text-xs text-muted-foreground leading-relaxed">{card.desc}</p>
-          </div>
-        ))}
-      </div>
     </div>
   )
 }
 
-// ─── Filter empty state — filter tidak cocok ──────────────────────
 function FilterEmptyState({ onReset }) {
   return (
-    <div className="text-center py-20">
-      <motion.div
-        initial={{ scale: 0.8, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.4 }}
-        className="w-20 h-20 rounded-2xl bg-blue-50 border-2 border-blue-100 flex items-center justify-center mx-auto mb-5"
-      >
-        <Search className="w-9 h-9 text-blue-200" />
-      </motion.div>
-      <h3 className="font-display font-semibold text-xl mb-2">Kampus Tidak Ditemukan</h3>
-      <p className="text-muted-foreground text-sm max-w-xs mx-auto mb-6 leading-relaxed">
-        Tidak ada kampus yang cocok dengan filter atau pencarian. Coba ubah kata kunci atau hapus beberapa filter.
+    <div className="card-soft max-w-md mx-auto p-8 text-center space-y-4">
+      <div className="w-16 h-16 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mx-auto">
+        <Search className="w-8 h-8" />
+      </div>
+      <h3 className="text-h3 font-display">Kampus Tidak Ditemukan</h3>
+      <p className="text-body text-muted-foreground">
+        Tidak ada kampus yang cocok dengan filter atau pencarianmu.
       </p>
-      <Button variant="outline" onClick={onReset} className="gap-2">
-        <RefreshCw className="w-4 h-4" /> Reset Semua Filter
+      <Button variant="outline" onClick={onReset}>
+        <RefreshCw className="w-4 h-4" /> Reset filter
       </Button>
     </div>
   )
 }
 
-// ─── Pagination mode ───────────────────────────────────────────────
-function PaginationView({ filtered }) {
+function PaginationView({ filterParams }) {
+  const [serverPageData, setServerPageData] = useState([])
+  const [serverTotal, setServerTotal]       = useState(0)
+
   const {
     page, setPage, perPage, changePerPage,
     totalItems, totalPages, pageData, start, end,
-  } = usePagination({ data: filtered, defaultPerPage: 9, storageKey: 'campus-list' })
+  } = usePagination({ data: serverPageData, defaultPerPage: 9, storageKey: 'campus-list', serverTotal })
+
+  const { data: queryRes, isLoading } = useCampusesQuery({
+    ...filterParams,
+    page,
+    perPage,
+  })
+
+  useEffect(() => {
+    if (queryRes) {
+      setServerPageData(queryRes.data || [])
+      setServerTotal(queryRes.count || 0)
+    }
+  }, [queryRes])
+
+  useEffect(() => {
+    setPage(1)
+  }, [filterParams.search, filterParams.province, filterParams.accreditation, filterParams.type, filterParams.itField, setPage])
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <p className="text-sm text-muted-foreground">
+        <p className="text-small text-muted-foreground">
           Halaman <span className="font-semibold text-foreground">{page}</span> dari{' '}
-          <span className="font-semibold text-foreground">{totalPages}</span>
-          <span className="text-muted-foreground"> ({totalItems} kampus)</span>
+          <span className="font-semibold text-foreground">{totalPages}</span> ({totalItems} kampus)
         </p>
         <GridPerPageSelector value={perPage} onChange={changePerPage} />
       </div>
 
       <AdCard page="kampus" />
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={page}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.25 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
-        >
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {Array.from({ length: perPage }).map((_, i) => <SkeletonCard key={i} />)}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {pageData.map(campus => <CampusCard key={campus.id} campus={campus} />)}
-        </motion.div>
-      </AnimatePresence>
+        </div>
+      )}
 
       <PaginationBar
         page={page} setPage={setPage}
@@ -188,91 +135,73 @@ function PaginationView({ filtered }) {
   )
 }
 
-// ─── Infinite scroll mode ──────────────────────────────────────────
 function InfiniteView({ filtered }) {
   const { pageData, hasMore, loading, loadMore, sentinelRef, visible, total } =
     useInfiniteScroll({ data: filtered, defaultPerPage: 9 })
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-muted-foreground">
+      <p className="text-small text-muted-foreground">
         Menampilkan <span className="font-semibold text-foreground">{Math.min(visible, total)}</span> dari{' '}
         <span className="font-semibold text-foreground">{total}</span> kampus
       </p>
 
       <AdCard page="kampus" />
 
-      <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {pageData.slice(0, 6).map(campus => (
-            <motion.div
-              key={campus.id}
-              initial={{ opacity: 0, scale: 0.97 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.3 }}
-            >
-              <CampusCard campus={campus} />
-            </motion.div>
-          ))}
-        </div>
-        {pageData.length > 6 && (
-          <>
-            <AdInline page="kampus" />
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {pageData.slice(6).map(campus => (
-                <motion.div
-                  key={campus.id}
-                  initial={{ opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.3 }}
-                >
-                  <CampusCard campus={campus} />
-                </motion.div>
-              ))}
-            </div>
-          </>
-        )}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {pageData.slice(0, 6).map(campus => (
+          <CampusCard key={campus.id} campus={campus} />
+        ))}
       </div>
+      {pageData.length > 6 && (
+        <>
+          <AdInline page="kampus" />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {pageData.slice(6).map(campus => (
+              <CampusCard key={campus.id} campus={campus} />
+            ))}
+          </div>
+        </>
+      )}
 
-      <InfiniteScrollSentinel
-        sentinelRef={sentinelRef}
-        hasMore={hasMore} loading={loading}
-        loadMore={loadMore} total={total} visible={visible}
-      />
+      <InfiniteScrollSentinel sentinelRef={sentinelRef} loading={loading} hasMore={hasMore} onLoadMore={loadMore} />
     </div>
   )
 }
 
-// ══════════════════════════════════════════════════════════════════
 export default function CampusListPage() {
-  const [campuses, setCampuses]     = useState([])
-  const [filtered, setFiltered]     = useState([])
-  const [loading, setLoading]       = useState(true)
   const [search, setSearch]         = useState('')
+  const debouncedSearch             = useDebounce(search, 300)
   const [province, setProvince]     = useState('Semua Provinsi')
   const [accreditation, setAccred]  = useState('any')
   const [type, setType]             = useState('all')
   const [itField, setItField]       = useState('all')
+  const [sortBy, setSortBy]         = useState('name')
+  const [filterOpen, setFilterOpen] = useState(false)
   const [viewMode, setViewMode]     = useState(() =>
     localStorage.getItem('dc_campus_view') || 'pagination'
   )
-  const [allItFields, setAllItFields] = useState([])
 
-  useEffect(() => {
-    getCampuses().then(({ data }) => {
-      const list = data || []
-      setCampuses(list)
-      setFiltered(list)
-      const fields = [...new Set(list.flatMap(c => c.it_focus || []))].sort()
-      setAllItFields(fields)
-      setLoading(false)
-    })
-  }, [])
+  const filterParams = useMemo(() => ({
+    search: debouncedSearch,
+    province,
+    accreditation,
+    type,
+    itField,
+  }), [debouncedSearch, province, accreditation, type, itField])
 
-  useEffect(() => {
+  const { data: allRes, isLoading: loading } = useCampusesQuery()
+  const campuses = allRes?.data || []
+
+  const allItFields = useMemo(
+    () => [...new Set(campuses.flatMap(c => c.it_focus || []))].sort(),
+    [campuses]
+  )
+
+  const filtered = useMemo(() => {
     let result = [...campuses]
-    if (search) {
-      const q = search.toLowerCase()
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase()
       result = result.filter(c =>
         c.name.toLowerCase().includes(q) ||
         c.short_name?.toLowerCase().includes(q) ||
@@ -283,75 +212,105 @@ export default function CampusListPage() {
     if (accreditation !== 'any')       result = result.filter(c => c.accreditation === accreditation)
     if (type !== 'all')                result = result.filter(c => c.type === type)
     if (itField !== 'all')             result = result.filter(c => (c.it_focus || []).includes(itField))
-    setFiltered(result)
-  }, [search, province, accreditation, type, itField, campuses])
+    if (sortBy === 'tuition_asc')      result.sort((a, b) => (a.min_tuition || 0) - (b.min_tuition || 0))
+    else if (sortBy === 'tuition_desc') result.sort((a, b) => (b.min_tuition || 0) - (a.min_tuition || 0))
+    else                               result.sort((a, b) => a.name.localeCompare(b.name))
+    return result
+  }, [debouncedSearch, province, accreditation, type, itField, sortBy, campuses])
 
-  function handleViewMode(v) {
+  const handleViewMode = useCallback((v) => {
     setViewMode(v)
     localStorage.setItem('dc_campus_view', v)
-  }
+  }, [])
 
-  const hasFilter = search || province !== 'Semua Provinsi' || accreditation !== 'any' || type !== 'all' || itField !== 'all'
+  const activeChips = useMemo(() => {
+    const chips = []
+    if (search) chips.push({ key: 'search', label: `Cari: "${search}"`, clear: () => setSearch('') })
+    if (province !== 'Semua Provinsi') chips.push({ key: 'province', label: province, clear: () => setProvince('Semua Provinsi') })
+    if (accreditation !== 'any') chips.push({ key: 'accreditation', label: `Akreditasi: ${accreditation}`, clear: () => setAccred('any') })
+    if (type !== 'all') chips.push({ key: 'type', label: type, clear: () => setType('all') })
+    if (itField !== 'all') chips.push({ key: 'itField', label: itField, clear: () => setItField('all') })
+    return chips
+  }, [search, province, accreditation, type, itField])
 
-  function resetAll() {
-    setSearch(''); setProvince('Semua Provinsi')
-    setAccred('any'); setType('all'); setItField('all')
-  }
+  const resetAll = useCallback(() => {
+    setSearch('')
+    setProvince('Semua Provinsi')
+    setAccred('any')
+    setType('all')
+    setItField('all')
+    setSortBy('name')
+  }, [])
 
-  // Determine content to render
   const isDatabaseEmpty = !loading && campuses.length === 0
   const isFilterEmpty   = !loading && campuses.length > 0 && filtered.length === 0
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-blue-50/30 to-white">
-      <NotificationBar page="kampus" />
-      <AdBanner page="kampus" />
-
+    <div className="min-h-screen bg-background">
       {/* Header */}
-      <div className="gradient-primary text-white py-12">
-        <div className="container mx-auto px-4 text-center">
-          <h1 className="font-display font-extrabold text-3xl md:text-4xl mb-3">Semua Kampus IT</h1>
-          <p className="text-blue-100">
+      <section className="hero-gradient py-10 md:py-14 border-b border-border">
+        <div className="page-container text-center space-y-3">
+          <Badge variant="pill" icon={Building2}>Direktori Kampus IT</Badge>
+          <h1 className="text-h2 font-display text-foreground">
+            Semua <span className="title-accent">Kampus IT</span>
+          </h1>
+          <p className="text-body-lg text-muted-foreground max-w-xl mx-auto">
             {isDatabaseEmpty
               ? 'Database kampus sedang dipersiapkan'
-              : `Jelajahi ${campuses.length}+ kampus dengan program IT terbaik di Indonesia`}
+              : `Jelajahi ${campuses.length}+ kampus dengan program teknologi informasi di Indonesia.`}
           </p>
-          {!isDatabaseEmpty && (
-            <div className="flex justify-center gap-2 mt-4">
-              <Button asChild variant="outline" size="sm"
-                className="bg-white/10 border-white/30 text-white hover:bg-white/20 gap-2">
-                <Link to="/bandingkan"><GitCompare className="w-4 h-4" />Bandingkan Kampus</Link>
+        </div>
+      </section>
+
+      <div className="page-container py-8 space-y-6">
+        <NotificationBar page="kampus" />
+        <AdBanner page="kampus" />
+        {/* Search & Filter */}
+        {!isDatabaseEmpty && (
+          <div className="card-soft p-4 md:p-5 space-y-4">
+            {/* Mobile & Desktop Search Row */}
+            <div className="flex gap-2.5">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  placeholder="Cari nama kampus atau kota..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  className="pl-10"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFilterOpen(true)}
+                className="lg:hidden flex-shrink-0"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                Filter
+                {activeChips.length > 0 && (
+                  <span className="ml-1 px-1.5 py-0.2 rounded-full bg-primary text-white text-caption">
+                    {activeChips.length}
+                  </span>
+                )}
               </Button>
             </div>
-          )}
-        </div>
-      </div>
 
-      <div className="container mx-auto px-4 py-8">
-
-        {/* ── Filter panel — hide when database is empty ── */}
-        {!isDatabaseEmpty && (
-          <div className="bg-white rounded-2xl border border-blue-100 p-5 mb-6 shadow-sm">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <div className="relative lg:col-span-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input placeholder="Cari kampus..." value={search}
-                  onChange={e => setSearch(e.target.value)} className="pl-9" />
-              </div>
+            {/* Desktop Filter Row */}
+            <div className="hidden lg:grid lg:grid-cols-5 gap-3">
               <Select value={province} onValueChange={setProvince}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Filter provinsi"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PROVINCES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={accreditation} onValueChange={setAccred}>
-                <SelectTrigger><SelectValue placeholder="Akreditasi" /></SelectTrigger>
+                <SelectTrigger aria-label="Filter akreditasi"><SelectValue placeholder="Akreditasi" /></SelectTrigger>
                 <SelectContent>
                   {ACCREDITATION_OPTIONS.map(a => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={type} onValueChange={setType}>
-                <SelectTrigger><SelectValue placeholder="Jenis" /></SelectTrigger>
+                <SelectTrigger aria-label="Filter jenis kampus"><SelectValue placeholder="Jenis" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Semua Jenis</SelectItem>
                   <SelectItem value="Negeri">Negeri (PTN)</SelectItem>
@@ -359,88 +318,165 @@ export default function CampusListPage() {
                 </SelectContent>
               </Select>
               <Select value={itField} onValueChange={setItField}>
-                <SelectTrigger><SelectValue placeholder="Bidang IT" /></SelectTrigger>
+                <SelectTrigger aria-label="Filter bidang IT"><SelectValue placeholder="Bidang IT" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Semua Bidang IT</SelectItem>
                   {allItFields.map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <Select value={sortBy} onValueChange={setSortBy}>
+                <SelectTrigger aria-label="Urutkan kampus"><SelectValue placeholder="Urutkan" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="name">Urut: Nama (A-Z)</SelectItem>
+                  <SelectItem value="tuition_asc">Biaya Termurah</SelectItem>
+                  <SelectItem value="tuition_desc">Biaya Tertinggi</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
-            {hasFilter && (
-              <div className="flex items-center gap-2 mt-3 pt-3 border-t border-blue-50 flex-wrap">
-                <span className="text-xs text-muted-foreground">Filter aktif:</span>
-                {search && <Badge variant="secondary" className="text-xs gap-1">Cari: "{search}"</Badge>}
-                {province !== 'Semua Provinsi' && <Badge variant="info" className="text-xs">{province}</Badge>}
-                {accreditation !== 'any' && <Badge variant="info" className="text-xs">{accreditation}</Badge>}
-                {type !== 'all' && <Badge variant="info" className="text-xs">{type}</Badge>}
-                {itField !== 'all' && <Badge variant="info" className="text-xs">{itField}</Badge>}
-                <Button variant="ghost" size="sm" className="h-6 text-xs px-2 text-red-500 hover:text-red-600 hover:bg-red-50 ml-auto" onClick={resetAll}>
-                  Reset semua
+            {/* Removable active filter chips */}
+            {activeChips.length > 0 && (
+              <div className="flex items-center gap-2 pt-2 border-t border-border flex-wrap">
+                <span className="text-small text-muted-foreground">Filter aktif:</span>
+                {activeChips.map(chip => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={chip.clear}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full bg-primary-soft text-primary text-small font-medium hover:bg-blue-100 transition-colors"
+                  >
+                    <span>{chip.label}</span>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+                <Button variant="ghost" size="sm" onClick={resetAll} className="ml-auto text-muted-foreground">
+                  Reset filter
                 </Button>
               </div>
             )}
           </div>
         )}
 
-        {/* ── Toolbar — count + view toggle ── */}
-        {!isDatabaseEmpty && !loading && (
-          <div className="flex items-center justify-between mb-5 gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">
-                <span className="font-semibold text-foreground">{filtered.length}</span> kampus ditemukan
-              </span>
-              {hasFilter && filtered.length !== campuses.length && (
-                <Badge variant="secondary" className="text-xs">dari {campuses.length} total</Badge>
-              )}
+        {/* Mobile Filter Bottom Sheet */}
+        <Dialog open={filterOpen} onOpenChange={setFilterOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Filter Kampus</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              <div className="space-y-1.5">
+                <Label>Provinsi / Lokasi</Label>
+                <Select value={province} onValueChange={setProvince}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {PROVINCES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Akreditasi</Label>
+                <Select value={accreditation} onValueChange={setAccred}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {ACCREDITATION_OPTIONS.map(a => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Jenis Kampus</Label>
+                <Select value={type} onValueChange={setType}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Semua Jenis</SelectItem>
+                    <SelectItem value="Negeri">Negeri (PTN)</SelectItem>
+                    <SelectItem value="Swasta">Swasta (PTS)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Bidang IT</Label>
+                <Select value={itField} onValueChange={setItField}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Semua Bidang IT</SelectItem>
+                    {allItFields.map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Urutkan</Label>
+                <Select value={sortBy} onValueChange={setSortBy}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="name">Nama (A-Z)</SelectItem>
+                    <SelectItem value="tuition_asc">Biaya Termurah</SelectItem>
+                    <SelectItem value="tuition_desc">Biaya Tertinggi</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => { resetAll(); setFilterOpen(false) }}>
+                Reset
+              </Button>
+              <Button onClick={() => setFilterOpen(false)}>
+                Terapkan ({filtered.length})
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
+        {/* Toolbar */}
+        {!isDatabaseEmpty && !loading && (
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-small text-muted-foreground">
+              Menampilkan <span className="font-semibold text-foreground">{filtered.length}</span> kampus
+            </p>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground hidden sm:block">Mode tampilan:</span>
-              <div className="flex rounded-xl border border-blue-100 overflow-hidden">
+              <div className="flex rounded-full border border-border overflow-hidden bg-white p-0.5">
                 <button
+                  type="button"
                   onClick={() => handleViewMode('pagination')}
-                  className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors",
-                    viewMode === 'pagination'
-                      ? 'bg-primary text-white'
-                      : 'bg-white text-muted-foreground hover:bg-blue-50'
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 min-h-[36px] rounded-full text-small font-medium transition-colors',
+                    viewMode === 'pagination' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'
                   )}
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  <span className="hidden sm:block">Halaman</span>
+                  <span>Halaman</span>
                 </button>
-                <div className="w-px bg-blue-100" />
                 <button
+                  type="button"
                   onClick={() => handleViewMode('infinite')}
-                  className={cn("flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors",
-                    viewMode === 'infinite'
-                      ? 'bg-primary text-white'
-                      : 'bg-white text-muted-foreground hover:bg-blue-50'
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 min-h-[36px] rounded-full text-small font-medium transition-colors',
+                    viewMode === 'infinite' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'
                   )}
                 >
                   <LayoutGrid className="w-3.5 h-3.5" />
-                  <span className="hidden sm:block">Scroll</span>
+                  <span>Scroll</span>
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* ── Content ── */}
+        {/* Content */}
+        <h2 className="sr-only">Daftar Kampus</h2>
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {Array.from({ length: 9 }).map((_, i) => <SkeletonCard key={i} />)}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
           </div>
         ) : isDatabaseEmpty ? (
           <DatabaseEmptyState />
         ) : isFilterEmpty ? (
           <FilterEmptyState onReset={resetAll} />
-        ) : viewMode === 'pagination' ? (
-          <PaginationView filtered={filtered} />
+        ) : viewMode === 'pagination' && sortBy === 'name' ? (
+          <PaginationView filterParams={filterParams} />
         ) : (
           <InfiniteView filtered={filtered} />
         )}
       </div>
-    </main>
+    </div>
   )
 }

@@ -1,5 +1,4 @@
-import { useState, useRef } from 'react'
-import * as XLSX from 'xlsx'
+import { useState } from 'react'
 import {
   Upload, FileSpreadsheet, CheckCircle2, XCircle,
   AlertTriangle, Download, Trash2,
@@ -13,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from '@/components/ui/toast'
 import { createCampus, createMajor, getCampuses } from '@/lib/services'
 import { cn } from '@/lib/utils'
+import { PreviewTable, DropZone } from '@/components/admin/import/ImportComponents'
 
 // ─── Template definitions ─────────────────────────────────────────
 const CAMPUS_COLUMNS = [
@@ -38,65 +38,86 @@ const MAJOR_EXAMPLE = [
   ['Institut Teknologi Contoh', 'Sistem Informasi', 'S1', 'B', '7000000', 'Web Development;Data Science'],
 ]
 
-// ─── CSV parser ────────────────────────────────────────────────────
-function parseCSV(text) {
-  const lines = text.trim().split('\n').map(l => l.trim()).filter(Boolean)
-  if (lines.length < 2) return { headers: [], rows: [] }
-  const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, '').toLowerCase().replace(/\s+/g, '_'))
-  const rows = lines.slice(1).map(line => {
-    // Handle quoted commas
-    const cells = []
-    let current = ''
-    let inQuotes = false
-    for (const ch of line) {
-      if (ch === '"') { inQuotes = !inQuotes }
-      else if (ch === ',' && !inQuotes) { cells.push(current.trim()); current = '' }
-      else { current += ch }
-    }
-    cells.push(current.trim())
-    return cells
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024 // 5 MB
+const MAX_IMPORT_ROWS = 5000
+const ALLOWED_EXTENSIONS = new Set(['xlsx', 'csv'])
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function normalizeHeader(rawHeader) {
+  const normalized = String(rawHeader ?? '')
+    .trim()
+    .replace(/^"|"$/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+  return FORBIDDEN_KEYS.has(normalized) ? '' : normalized
+}
+
+function buildRowObject(headers, row) {
+  const obj = Object.create(null)
+  headers.forEach((h, i) => {
+    if (!h || FORBIDDEN_KEYS.has(h)) return
+    obj[h] = row[i] ?? ''
   })
-  return { headers, rows }
+  return obj
 }
 
 // Parse XLSX/CSV file → { headers, rows }
 async function parseFile(file) {
-  const ext = file.name.split('.').pop().toLowerCase()
+  if (!file) throw new Error('File tidak ditemukan')
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    throw new Error('Ukuran file melebihi batas maksimal 5 MB')
+  }
 
+  const ext = file.name.split('.').pop()?.toLowerCase() || ''
+  if (ext === 'xls') {
+    throw new Error('Format .xls lama tidak didukung. Silakan simpan ulang sebagai .xlsx atau .csv')
+  }
+  if (!ALLOWED_EXTENSIONS.has(ext)) {
+    throw new Error('Format tidak didukung. Gunakan .xlsx atau .csv')
+  }
+
+  let rawRows = []
   if (ext === 'csv') {
     const text = await file.text()
-    return parseCSV(text)
+    const { default: Papa } = await import('papaparse')
+    const parsed = Papa.parse(text, { skipEmptyLines: true })
+    rawRows = parsed.data || []
+  } else if (ext === 'xlsx') {
+    const { default: readXlsxFile } = await import('read-excel-file/browser')
+    rawRows = await readXlsxFile(file)
   }
 
-  if (ext === 'xlsx' || ext === 'xls') {
-    const buffer = await file.arrayBuffer()
-    const wb = XLSX.read(buffer, { type: 'array' })
-    const ws = wb.Sheets[wb.SheetNames[0]]
-    const data = XLSX.utils.sheet_to_csv(ws)
-    return parseCSV(data)
+  if (!rawRows || rawRows.length < 2) return { headers: [], rows: [] }
+
+  const headers = rawRows[0].map(normalizeHeader)
+  const rows = rawRows
+    .slice(1)
+    .filter(r => Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== ''))
+
+  if (rows.length > MAX_IMPORT_ROWS) {
+    throw new Error(`Jumlah baris (${rows.length}) melebihi batas maksimal ${MAX_IMPORT_ROWS.toLocaleString('id-ID')} baris`)
   }
 
-  throw new Error('Format tidak didukung. Gunakan .xlsx, .xls, atau .csv')
+  return { headers, rows }
 }
 
 // Map parsed row → campus object
 function rowToCampus(headers, row) {
-  const obj = {}
-  headers.forEach((h, i) => { obj[h] = row[i] ?? '' })
+  const obj = buildRowObject(headers, row)
 
   return {
-    name: obj.name || '',
-    short_name: obj.short_name || '',
-    location: obj.location || '',
-    province: obj.province || '',
-    type: obj.type || 'Swasta',
-    accreditation: obj.accreditation || 'B',
-    min_tuition: Number(String(obj.min_tuition).replace(/\D/g, '')) || 0,
-    max_tuition: Number(String(obj.max_tuition).replace(/\D/g, '')) || 0,
+    name: String(obj.name || ''),
+    short_name: String(obj.short_name || ''),
+    location: String(obj.location || ''),
+    province: String(obj.province || ''),
+    type: String(obj.type || 'Swasta'),
+    accreditation: String(obj.accreditation || 'B'),
+    min_tuition: Number(String(obj.min_tuition || '').replace(/\D/g, '')) || 0,
+    max_tuition: Number(String(obj.max_tuition || '').replace(/\D/g, '')) || 0,
     established_year: Number(obj.established_year) || null,
-    student_count: Number(String(obj.student_count).replace(/\D/g, '')) || null,
-    website: obj.website || '',
-    description: obj.description || '',
+    student_count: Number(String(obj.student_count || '').replace(/\D/g, '')) || null,
+    website: String(obj.website || ''),
+    description: String(obj.description || ''),
     it_focus: obj.it_focus ? String(obj.it_focus).split(';').map(s => s.trim()).filter(Boolean) : [],
     featured: String(obj.featured).toLowerCase() === 'true',
     logo_url: '',
@@ -105,19 +126,18 @@ function rowToCampus(headers, row) {
 
 // Map parsed row → major object (needs campusMap for campus_id)
 function rowToMajor(headers, row, campusMap) {
-  const obj = {}
-  headers.forEach((h, i) => { obj[h] = row[i] ?? '' })
+  const obj = buildRowObject(headers, row)
 
-  const campusName = (obj.campus_name || '').toLowerCase().trim()
+  const campusName = String(obj.campus_name || '').toLowerCase().trim()
   const campus_id = campusMap[campusName] || null
 
   return {
     campus_id,
-    campus_name_raw: obj.campus_name || '',
-    name: obj.name || '',
-    degree: obj.degree || 'S1',
-    accreditation: obj.accreditation || 'B',
-    tuition_per_semester: Number(String(obj.tuition_per_semester).replace(/\D/g, '')) || null,
+    campus_name_raw: String(obj.campus_name || ''),
+    name: String(obj.name || ''),
+    degree: String(obj.degree || 'S1'),
+    accreditation: String(obj.accreditation || 'B'),
+    tuition_per_semester: Number(String(obj.tuition_per_semester || '').replace(/\D/g, '')) || null,
     it_fields: obj.it_fields ? String(obj.it_fields).split(';').map(s => s.trim()).filter(Boolean) : [],
   }
 }
@@ -157,110 +177,6 @@ function downloadTemplate(type) {
 }
 
 // ─── Preview table ─────────────────────────────────────────────────
-function PreviewTable({ items, type }) {
-  const isCampus = type === 'campus'
-  return (
-    <div className="rounded-xl border overflow-auto max-h-72">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-muted/30">
-            <TableHead className="w-12">#</TableHead>
-            <TableHead>Nama</TableHead>
-            {isCampus ? (
-              <>
-                <TableHead>Lokasi</TableHead>
-                <TableHead>Provinsi</TableHead>
-                <TableHead>Akreditasi</TableHead>
-                <TableHead>Jenis</TableHead>
-              </>
-            ) : (
-              <>
-                <TableHead>Kampus</TableHead>
-                <TableHead>Jenjang</TableHead>
-                <TableHead>Akreditasi</TableHead>
-              </>
-            )}
-            <TableHead>Status</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {items.map((item, i) => (
-            <TableRow key={i} className={cn(!item.valid && 'bg-red-50/50')}>
-              <TableCell className="text-muted-foreground text-xs">{item.row}</TableCell>
-              <TableCell className="font-medium text-sm">{item.data.name}</TableCell>
-              {isCampus ? (
-                <>
-                  <TableCell className="text-sm text-muted-foreground">{item.data.location}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{item.data.province}</TableCell>
-                  <TableCell>
-                    <Badge variant="info" className="text-xs">{item.data.accreditation}</Badge>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{item.data.type}</TableCell>
-                </>
-              ) : (
-                <>
-                  <TableCell className="text-sm text-muted-foreground">{item.data.campus_name_raw}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary" className="text-xs">{item.data.degree}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="info" className="text-xs">{item.data.accreditation}</Badge>
-                  </TableCell>
-                </>
-              )}
-              <TableCell>
-                {item.valid ? (
-                  <span className="flex items-center gap-1 text-xs text-emerald-600 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Valid
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1 text-xs text-red-600 font-medium" title={item.errors.join(', ')}>
-                    <XCircle className="w-3.5 h-3.5" /> {item.errors[0]}
-                  </span>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  )
-}
-
-// ─── Drop zone ──────────────────────────────────────────────────────
-function DropZone({ onFile, accept }) {
-  const [dragging, setDragging] = useState(false)
-  const inputRef = useRef()
-
-  function handleDrop(e) {
-    e.preventDefault()
-    setDragging(false)
-    const file = e.dataTransfer.files[0]
-    if (file) onFile(file)
-  }
-
-  return (
-    <div
-      onDragOver={e => { e.preventDefault(); setDragging(true) }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={handleDrop}
-      onClick={() => inputRef.current?.click()}
-      className={cn(
-        "border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all duration-200",
-        dragging ? 'border-primary bg-primary/5 scale-[1.01]' : 'border-blue-200 bg-blue-50/30 hover:border-primary hover:bg-blue-50'
-      )}
-    >
-      <input ref={inputRef} type="file" accept={accept} className="hidden" onChange={e => e.target.files[0] && onFile(e.target.files[0])} />
-      <div className="w-14 h-14 gradient-primary rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md">
-        <FileSpreadsheet className="w-7 h-7 text-white" />
-      </div>
-      <p className="font-semibold text-foreground mb-1">Drag & drop file di sini</p>
-      <p className="text-sm text-muted-foreground mb-3">atau klik untuk pilih file</p>
-      <Badge variant="secondary" className="text-xs">XLSX · XLS · CSV</Badge>
-    </div>
-  )
-}
-
 // ─── Main Component ────────────────────────────────────────────────
 export default function AdminImportPage() {
   const [activeTab, setActiveTab] = useState('campus')
@@ -373,20 +289,20 @@ export default function AdminImportPage() {
       </div>
 
       {/* Cara pakai */}
-      <Card className="border-blue-100/60 bg-blue-50/30">
+      <Card className="border-border bg-primary-softer">
         <CardContent className="p-4">
           <div className="flex items-start gap-3">
-            <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
-              <AlertTriangle className="w-4 h-4 text-blue-600" />
+            <div className="w-8 h-8 bg-primary-soft rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5">
+              <AlertTriangle className="w-4 h-4 text-primary" />
             </div>
-            <div className="text-sm text-blue-800 space-y-1">
+            <div className="text-sm text-foreground space-y-1">
               <p className="font-semibold">Cara Import Data:</p>
-              <ol className="list-decimal ml-4 space-y-0.5 text-blue-700">
+              <ol className="list-decimal ml-4 space-y-0.5 text-muted-foreground">
                 <li>Download template CSV sesuai jenis data</li>
                 <li>Isi template sesuai format (jangan ubah nama kolom)</li>
-                <li>Kolom <code className="bg-blue-100 px-1 rounded">it_focus</code> dan <code className="bg-blue-100 px-1 rounded">it_fields</code> dipisahkan tanda titik koma <strong>;</strong></li>
+                <li>Kolom <code className="bg-primary-soft text-primary px-1.5 py-0.5 rounded">it_focus</code> dan <code className="bg-primary-soft text-primary px-1.5 py-0.5 rounded">it_fields</code> dipisahkan tanda titik koma <strong>;</strong></li>
                 <li>Untuk import jurusan, pastikan nama kampus sudah ada di database</li>
-                <li>Upload file, periksa preview, lalu klik "Import"</li>
+                <li>Upload file, periksa preview, lalu klik &ldquo;Import&rdquo;</li>
               </ol>
             </div>
           </div>
@@ -408,7 +324,7 @@ export default function AdminImportPage() {
         <TabsContent value="campus">
           <div className="space-y-5">
             {/* Template download */}
-            <Card className="border-blue-100/60">
+            <Card className="border-border">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
                   <Download className="w-4 h-4 text-primary" />
@@ -417,7 +333,7 @@ export default function AdminImportPage() {
                 <CardDescription>Download template CSV lalu isi dengan data kampus</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="rounded-xl bg-muted/40 overflow-auto border">
+                <div className="rounded-xl bg-muted/40 overflow-auto border border-border">
                   <Table>
                     <TableHeader>
                       <TableRow className="bg-muted/60">
@@ -444,7 +360,7 @@ export default function AdminImportPage() {
             </Card>
 
             {/* Upload zone */}
-            <Card className="border-blue-100/60">
+            <Card className="border-border">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
                   <Upload className="w-4 h-4 text-primary" />
@@ -458,11 +374,11 @@ export default function AdminImportPage() {
                     <span className="text-muted-foreground text-sm">Membaca file...</span>
                   </div>
                 ) : campusItems.length === 0 ? (
-                  <DropZone onFile={handleCampusFile} accept=".xlsx,.xls,.csv" />
+                  <DropZone onFile={handleCampusFile} accept=".xlsx,.csv" />
                 ) : (
                   <div className="space-y-4">
                     {/* File info bar */}
-                    <div className="flex items-center justify-between p-3 bg-muted/30 rounded-xl border">
+                    <div className="flex items-center justify-between p-3 bg-muted/30 rounded-xl border border-border">
                       <div className="flex items-center gap-2">
                         <FileSpreadsheet className="w-5 h-5 text-primary" />
                         <span className="text-sm font-medium">{campusFile?.name}</span>
@@ -476,8 +392,8 @@ export default function AdminImportPage() {
                     {/* Summary badges */}
                     <div className="flex gap-2 flex-wrap">
                       <Badge variant="secondary">{campusItems.length} total baris</Badge>
-                      {campusValid > 0 && <Badge className="bg-emerald-100 text-emerald-800">{campusValid} valid</Badge>}
-                      {campusInvalid > 0 && <Badge className="bg-red-100 text-red-800">{campusInvalid} error</Badge>}
+                      {campusValid > 0 && <Badge variant="success">{campusValid} valid</Badge>}
+                      {campusInvalid > 0 && <Badge className="bg-red-500/10 text-red-500 border-red-500/25">{campusInvalid} error</Badge>}
                     </div>
 
                     {/* Preview */}
@@ -486,7 +402,7 @@ export default function AdminImportPage() {
                     {/* Result banner */}
                     {campusResult && (
                       <div className={cn("p-3 rounded-xl border flex items-center gap-2 text-sm font-medium",
-                        campusResult.failed === 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'
+                        campusResult.failed === 0 ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-500' : 'bg-amber-500/10 border-amber-500/25 text-amber-500'
                       )}>
                         <CheckCircle2 className="w-4 h-4" />
                         {campusResult.success} dari {campusResult.total} kampus berhasil diimport
@@ -525,7 +441,7 @@ export default function AdminImportPage() {
         {/* ── MAJOR TAB ──────────────────────────────────────────── */}
         <TabsContent value="major">
           <div className="space-y-5">
-            <Card className="border-blue-100/60">
+            <Card className="border-border">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
                   <Download className="w-4 h-4 text-primary" />
@@ -536,7 +452,7 @@ export default function AdminImportPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="rounded-xl bg-muted/40 overflow-auto border">
+                <div className="rounded-xl bg-muted/40 overflow-auto border border-border">
                   <Table>
                     <TableHeader>
                       <TableRow className="bg-muted/60">
@@ -562,7 +478,7 @@ export default function AdminImportPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-blue-100/60">
+            <Card className="border-border">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
                   <Upload className="w-4 h-4 text-primary" />
@@ -576,10 +492,10 @@ export default function AdminImportPage() {
                     <span className="text-muted-foreground text-sm">Membaca file...</span>
                   </div>
                 ) : majorItems.length === 0 ? (
-                  <DropZone onFile={handleMajorFile} accept=".xlsx,.xls,.csv" />
+                  <DropZone onFile={handleMajorFile} accept=".xlsx,.csv" />
                 ) : (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between p-3 bg-muted/30 rounded-xl border">
+                    <div className="flex items-center justify-between p-3 bg-muted/30 rounded-xl border border-border">
                       <div className="flex items-center gap-2">
                         <FileSpreadsheet className="w-5 h-5 text-primary" />
                         <span className="text-sm font-medium">{majorFile?.name}</span>
@@ -592,15 +508,15 @@ export default function AdminImportPage() {
 
                     <div className="flex gap-2 flex-wrap">
                       <Badge variant="secondary">{majorItems.length} total baris</Badge>
-                      {majorValid > 0 && <Badge className="bg-emerald-100 text-emerald-800">{majorValid} valid</Badge>}
-                      {majorInvalid > 0 && <Badge className="bg-red-100 text-red-800">{majorInvalid} error</Badge>}
+                      {majorValid > 0 && <Badge variant="success">{majorValid} valid</Badge>}
+                      {majorInvalid > 0 && <Badge className="bg-red-500/10 text-red-500 border-red-500/25">{majorInvalid} error</Badge>}
                     </div>
 
                     <PreviewTable items={majorItems} type="major" />
 
                     {majorResult && (
                       <div className={cn("p-3 rounded-xl border flex items-center gap-2 text-sm font-medium",
-                        majorResult.failed === 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'
+                        majorResult.failed === 0 ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-500' : 'bg-amber-500/10 border-amber-500/25 text-amber-500'
                       )}>
                         <CheckCircle2 className="w-4 h-4" />
                         {majorResult.success} dari {majorResult.total} jurusan berhasil diimport

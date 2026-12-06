@@ -4,8 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
-// ─── usePagination hook ────────────────────────────────────────────
-export function usePagination({ data = [], defaultPerPage = 9, storageKey = null }) {
+// ─── usePagination hook (mendukung mode client-side & server-side) ──
+export function usePagination({ data = [], defaultPerPage = 9, storageKey = null, serverTotal = undefined }) {
   const [page, setPage]         = useState(1)
   const [perPage, setPerPage]   = useState(() => {
     if (storageKey) {
@@ -15,19 +15,24 @@ export function usePagination({ data = [], defaultPerPage = 9, storageKey = null
     return defaultPerPage
   })
 
-  // Reset to page 1 when data or perPage changes
-  useEffect(() => { setPage(1) }, [data.length, perPage])
+  const isServer = serverTotal !== undefined
 
-  const totalItems = data.length
+  // Reset ke halaman 1 saat filter/perPage berubah di mode client-side
+  useEffect(() => {
+    if (!isServer) setPage(1)
+  }, [data.length, perPage, isServer])
+
+  const totalItems = isServer ? serverTotal : data.length
   const totalPages = Math.max(1, Math.ceil(totalItems / perPage))
   const safePage   = Math.min(page, totalPages)
   const start      = (safePage - 1) * perPage
   const end        = Math.min(start + perPage, totalItems)
-  const pageData   = data.slice(start, end)
+  const pageData   = isServer ? data : data.slice(start, end)
 
   function changePerPage(val) {
     const n = Number(val)
     setPerPage(n)
+    setPage(1)
     if (storageKey) localStorage.setItem(`dc_perpage_${storageKey}`, n)
   }
 
@@ -87,7 +92,7 @@ export function PerPageSelector({ value, onChange, options, label = 'Tampilkan' 
     <div className="flex items-center gap-2">
       <span className="text-sm text-muted-foreground whitespace-nowrap hidden sm:block">{label}:</span>
       <Select value={String(value)} onValueChange={v => onChange(Number(v))}>
-        <SelectTrigger className="w-20 h-8 text-sm">
+        <SelectTrigger className="w-20 h-8 text-sm" aria-label={label}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -136,11 +141,11 @@ export function PaginationBar({ page, totalPages, setPage, totalItems, start, en
 
       {/* Controls */}
       <div className="flex items-center gap-1 order-1 sm:order-2">
-        <Button variant="outline" size="icon" className="h-8 w-8"
+        <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Halaman pertama"
           onClick={() => setPage(1)} disabled={page === 1}>
           <ChevronsLeft className="w-3.5 h-3.5" />
         </Button>
-        <Button variant="outline" size="icon" className="h-8 w-8"
+        <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Halaman sebelumnya"
           onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>
           <ChevronLeft className="w-3.5 h-3.5" />
         </Button>
@@ -157,11 +162,11 @@ export function PaginationBar({ page, totalPages, setPage, totalItems, start, en
           )
         )}
 
-        <Button variant="outline" size="icon" className="h-8 w-8"
+        <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Halaman berikutnya"
           onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
           <ChevronRight className="w-3.5 h-3.5" />
         </Button>
-        <Button variant="outline" size="icon" className="h-8 w-8"
+        <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Halaman terakhir"
           onClick={() => setPage(totalPages)} disabled={page === totalPages}>
           <ChevronsRight className="w-3.5 h-3.5" />
         </Button>

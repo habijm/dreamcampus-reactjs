@@ -1,35 +1,32 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Fragment } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import {
   GitCompare, Plus, X, Search, CheckCircle2, XCircle,
-  ArrowRight, BarChart3, Sparkles, Info, MapPin,
-  Award, Banknote, Users, Calendar, Globe, BookOpen,
-  ChevronDown, ChevronUp
+  ArrowRight, BarChart3, Globe, ChevronDown, ChevronUp, Award,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/misc'
-import { Progress } from '@/components/ui/misc'
-import { getCampuses, getMajors } from '@/lib/services'
+import { Skeleton } from '@/components/ui/misc'
+import { useCampusesQuery, useMajorsQuery } from '@/hooks/useCampusQueries'
+import { isSafeUrl, sanitizeUrl } from '@/lib/security'
 import { NotificationBar, AdBanner, AdInline } from '@/components/ads/AdsComponents'
 import { formatCurrency, getAccreditationColor, cn } from '@/lib/utils'
 
 const MAX_CAMPUSES = 4
 const ACCREDITATION_RANK = { 'Unggul': 5, 'A': 5, 'Baik Sekali': 4, 'B': 3, 'Baik': 2, 'C': 1 }
 
-// ── Criteria rows config ──────────────────────────────────────────
 const CRITERIA_GROUPS = [
   {
     label: 'Informasi Umum',
     rows: [
-      { key: 'type',             label: 'Jenis Kampus',      type: 'text' },
-      { key: 'location',         label: 'Kota',              type: 'text' },
-      { key: 'province',         label: 'Provinsi',          type: 'text' },
-      { key: 'established_year', label: 'Tahun Berdiri',     type: 'text' },
-      { key: 'student_count',    label: 'Jumlah Mahasiswa',  type: 'number_fmt' },
-    ]
+      { key: 'type',             label: 'Jenis Kampus',     type: 'text' },
+      { key: 'location',         label: 'Kota',             type: 'text' },
+      { key: 'province',         label: 'Provinsi',         type: 'text' },
+      { key: 'established_year', label: 'Tahun Berdiri',    type: 'text' },
+      { key: 'student_count',    label: 'Jumlah Mahasiswa', type: 'number_fmt' },
+    ],
   },
   {
     label: 'Akademik',
@@ -38,7 +35,7 @@ const CRITERIA_GROUPS = [
       { key: 'major_count',    label: 'Jumlah Jurusan IT', type: 'number' },
       { key: 'it_focus_count', label: 'Bidang IT',         type: 'number' },
       { key: 'it_focus',       label: 'Fokus IT',          type: 'tags' },
-    ]
+    ],
   },
   {
     label: 'Keuangan',
@@ -46,89 +43,101 @@ const CRITERIA_GROUPS = [
       { key: 'min_tuition', label: 'UKT / Biaya Min', type: 'currency' },
       { key: 'max_tuition', label: 'Biaya Maks',      type: 'currency' },
       { key: 'beasiswa',    label: 'Beasiswa',        type: 'boolean' },
-    ]
+    ],
   },
   {
     label: 'Lainnya',
     rows: [
-      { key: 'website', label: 'Website',  type: 'link' },
-    ]
+      { key: 'website', label: 'Website', type: 'link' },
+    ],
   },
 ]
 
 function CampusLogo({ campus, size = 'md' }) {
-  const s = { sm: 'w-10 h-10 text-xs', md: 'w-14 h-14 text-sm', lg: 'w-16 h-16 text-base' }
-  if (campus.logo_url) return (
-    <img src={campus.logo_url} alt={campus.name}
-      className={cn("rounded-xl object-contain bg-white border", s[size])} />
-  )
+  const [imgError, setImgError] = useState(false)
+  const s = { sm: 'w-10 h-10 text-small', md: 'w-14 h-14 text-small', lg: 'w-16 h-16 text-base' }
+  const px = size === 'sm' ? 40 : size === 'lg' ? 64 : 56
+  if (isSafeUrl(campus.logo_url) && !imgError) {
+    return (
+      <img
+        src={sanitizeUrl(campus.logo_url)}
+        alt={campus.name}
+        width={px}
+        height={px}
+        loading="lazy"
+        decoding="async"
+        onError={() => setImgError(true)}
+        className={cn('rounded-2xl object-contain bg-white border border-border flex-shrink-0', s[size])}
+      />
+    )
+  }
   return (
-    <div className={cn("rounded-xl gradient-primary text-white font-bold font-display flex items-center justify-center flex-shrink-0", s[size])}>
+    <div className={cn('rounded-2xl bg-primary-soft text-primary border border-border font-bold font-display flex items-center justify-center flex-shrink-0', s[size])}>
       {campus.short_name?.slice(0, 3) || campus.name.slice(0, 2).toUpperCase()}
     </div>
   )
 }
 
-function CellValue({ row, campus, majors }) {
+function getRowValue(row, campus, majors) {
   const campusMajors = majors.filter(m => m.campus_id === campus.id)
-  const value = row.key === 'major_count'    ? campusMajors.length
-              : row.key === 'it_focus_count' ? (campus.it_focus || []).length
-              : row.key === 'beasiswa'        ? (campus.type === 'Negeri')
-              : campus[row.key]
+  if (row.key === 'major_count')    return campusMajors.length
+  if (row.key === 'it_focus_count') return (campus.it_focus || []).length
+  if (row.key === 'beasiswa')       return campus.type === 'Negeri'
+  return campus[row.key]
+}
 
-  if (value === null || value === undefined || value === '')
-    return <span className="text-muted-foreground text-sm">—</span>
+function CellValue({ row, campus, majors }) {
+  const value = getRowValue(row, campus, majors)
+  if (value === null || value === undefined || value === '') {
+    return <span className="text-muted-foreground text-small">—</span>
+  }
 
   switch (row.type) {
     case 'accreditation':
       return (
-        <span className={cn("px-2 py-0.5 rounded-md text-xs font-bold border", getAccreditationColor(value))}>
+        <span className={cn('px-2.5 py-0.5 rounded-full text-caption font-semibold border', getAccreditationColor(value))}>
           {value}
         </span>
       )
     case 'currency':
       return (
-        <span className="text-sm font-semibold text-foreground">
-          {value === 0 ? <span className="text-emerald-600 font-bold">Gratis</span> : formatCurrency(value)}
+        <span className="text-small font-semibold text-foreground">
+          {value === 0 ? 'Gratis' : formatCurrency(value)}
         </span>
       )
     case 'number_fmt':
-      return <span className="text-sm font-medium">{Number(value).toLocaleString('id-ID')}</span>
+      return <span className="text-small font-medium">{Number(value).toLocaleString('id-ID')}</span>
     case 'number':
-      return (
-        <div className="flex items-center gap-2">
-          <span className="text-xl font-display font-extrabold text-primary">{value}</span>
-        </div>
-      )
+      return <span className="text-lg font-display font-extrabold text-primary">{value}</span>
     case 'tags':
       return (
         <div className="flex flex-wrap gap-1">
           {(value || []).map(t => (
-            <span key={t} className="text-xs bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded-full border border-blue-100">{t}</span>
+            <Badge key={t} variant="info" className="text-caption px-2 py-0.5">{t}</Badge>
           ))}
         </div>
       )
     case 'boolean':
       return value
-        ? <span className="flex items-center gap-1 text-emerald-600 text-sm font-semibold"><CheckCircle2 className="w-4 h-4" />Ya</span>
-        : <span className="flex items-center gap-1 text-muted-foreground text-sm"><XCircle className="w-4 h-4" />Tidak</span>
+        ? <span className="inline-flex items-center gap-1 text-primary text-small font-semibold"><CheckCircle2 className="w-4 h-4" />Ya</span>
+        : <span className="inline-flex items-center gap-1 text-muted-foreground text-small"><XCircle className="w-4 h-4" />Tidak</span>
     case 'link':
-      return value
-        ? <a href={value} target="_blank" rel="noopener noreferrer" className="text-primary text-xs hover:underline flex items-center gap-1 truncate max-w-[120px]">
+      return isSafeUrl(value)
+        ? (
+          <a href={sanitizeUrl(value)} target="_blank" rel="noopener noreferrer" className="text-primary text-small hover:underline inline-flex items-center gap-1 truncate max-w-[160px]">
             <Globe className="w-3.5 h-3.5 flex-shrink-0" />
             {value.replace(/https?:\/\//, '')}
           </a>
-        : <span className="text-muted-foreground text-sm">—</span>
+        )
+        : <span className="text-muted-foreground text-small">—</span>
     default:
-      return <span className="text-sm text-foreground">{value}</span>
+      return <span className="text-small text-foreground">{value}</span>
   }
 }
 
-// Highlight best value in a row
 function isBest(row, campus, allCampuses, majors) {
   if (!['accreditation', 'major_count', 'it_focus_count', 'min_tuition'].includes(row.key)) return false
-
-  const getValue = (c) => {
+  const getVal = (c) => {
     const campusMajors = majors.filter(m => m.campus_id === c.id)
     if (row.key === 'major_count') return campusMajors.length
     if (row.key === 'it_focus_count') return (c.it_focus || []).length
@@ -136,19 +145,12 @@ function isBest(row, campus, allCampuses, majors) {
     if (row.key === 'min_tuition') return c.min_tuition
     return 0
   }
-
-  const myVal = getValue(campus)
-  const allVals = allCampuses.map(getValue)
-
-  if (row.key === 'min_tuition') {
-    // Lowest is best
-    return myVal === Math.min(...allVals)
-  }
-  // Highest is best
+  const myVal = getVal(campus)
+  const allVals = allCampuses.map(getVal)
+  if (row.key === 'min_tuition') return myVal === Math.min(...allVals)
   return myVal === Math.max(...allVals) && myVal > 0
 }
 
-// ── Campus Picker ─────────────────────────────────────────────────
 function CampusPicker({ allCampuses, selected, onSelect, onClose }) {
   const [search, setSearch] = useState('')
   const filtered = allCampuses.filter(c =>
@@ -161,31 +163,32 @@ function CampusPicker({ allCampuses, selected, onSelect, onClose }) {
   return (
     <div className="space-y-3">
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
           autoFocus
           placeholder="Cari nama kampus..."
           value={search}
           onChange={e => setSearch(e.target.value)}
-          className="pl-9"
+          className="pl-10"
         />
       </div>
       <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
         {filtered.length === 0 && (
-          <p className="text-center text-muted-foreground text-sm py-6">Tidak ada kampus ditemukan</p>
+          <p className="text-center text-muted-foreground text-small py-6">Tidak ada kampus ditemukan</p>
         )}
         {filtered.map(campus => (
           <button
             key={campus.id}
+            type="button"
             onClick={() => { onSelect(campus); onClose() }}
-            className="w-full flex items-center gap-3 p-3 rounded-xl border border-transparent hover:border-blue-200 hover:bg-blue-50 transition-all text-left group"
+            className="w-full flex items-center gap-3 min-h-[48px] p-3 rounded-2xl border border-transparent hover:border-border hover:bg-primary-softer transition-all text-left group"
           >
             <CampusLogo campus={campus} size="sm" />
             <div className="flex-1 min-w-0">
-              <p className="font-semibold text-sm truncate">{campus.name}</p>
-              <p className="text-xs text-muted-foreground">{campus.location} · {campus.accreditation}</p>
+              <p className="font-semibold text-small text-foreground truncate">{campus.name}</p>
+              <p className="text-caption text-muted-foreground">{campus.location} · {campus.accreditation}</p>
             </div>
-            <ArrowRight className="w-4 h-4 text-blue-400 opacity-0 group-hover:opacity-100 flex-shrink-0 transition-opacity" />
+            <ArrowRight className="w-4 h-4 text-primary opacity-0 group-hover:opacity-100 flex-shrink-0 transition-opacity" />
           </button>
         ))}
       </div>
@@ -193,22 +196,27 @@ function CampusPicker({ allCampuses, selected, onSelect, onClose }) {
   )
 }
 
-// ── Main Page ─────────────────────────────────────────────────────
+const SLOT_COLORS = ['bg-blue-700', 'bg-blue-600', 'bg-sky-600', 'bg-blue-500']
+
 export default function ComparePage() {
-  const [allCampuses, setAllCampuses]   = useState([])
-  const [allMajors, setAllMajors]       = useState([])
-  const [selected, setSelected]         = useState([])
-  const [loading, setLoading]           = useState(true)
-  const [pickerOpen, setPickerOpen]     = useState(false)
+  const [searchParams] = useSearchParams()
+  const [selected, setSelected]               = useState([])
+  const [pickerOpen, setPickerOpen]           = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState({})
 
+  const campusesQuery = useCampusesQuery()
+  const majorsQuery   = useMajorsQuery()
+  const allCampuses   = campusesQuery.data?.data || []
+  const allMajors     = majorsQuery.data?.data || []
+  const loading       = campusesQuery.isLoading || majorsQuery.isLoading
+
   useEffect(() => {
-    Promise.all([getCampuses(), getMajors()]).then(([c, m]) => {
-      setAllCampuses(c.data || [])
-      setAllMajors(m.data || [])
-      setLoading(false)
-    })
-  }, [])
+    const param = searchParams.get('campuses')
+    if (!param || allCampuses.length === 0 || selected.length > 0) return
+    const ids = param.split(',').map(s => s.trim()).filter(Boolean).slice(0, MAX_CAMPUSES)
+    const matched = allCampuses.filter(c => ids.includes(String(c.id)))
+    if (matched.length > 0) setSelected(matched)
+  }, [searchParams, allCampuses, selected.length])
 
   function addCampus(campus) {
     if (selected.length < MAX_CAMPUSES) setSelected(p => [...p, campus])
@@ -222,84 +230,83 @@ export default function ComparePage() {
     setCollapsedGroups(p => ({ ...p, [label]: !p[label] }))
   }
 
-  const COLORS = ['bg-blue-500', 'bg-purple-500', 'bg-emerald-500', 'bg-amber-500']
-  const LIGHT   = ['bg-blue-50 border-blue-200', 'bg-purple-50 border-purple-200', 'bg-emerald-50 border-emerald-200', 'bg-amber-50 border-amber-200']
-  const HEADER  = ['bg-blue-500', 'bg-purple-500', 'bg-emerald-500', 'bg-amber-500']
-
   return (
-    <main className="min-h-screen bg-gradient-to-b from-blue-50/30 to-white">
+    <div className="min-h-screen bg-background">
       <NotificationBar page="bandingkan" />
       <AdBanner page="bandingkan" />
-      {/* Hero */}
-      <div className="gradient-primary text-white py-12">
-        <div className="container mx-auto px-4 text-center">
-          <div className="inline-flex items-center gap-2 bg-white/20 rounded-full px-4 py-1.5 text-sm mb-4">
-            <GitCompare className="w-4 h-4" />
-            Bandingkan Kampus
-          </div>
-          <h1 className="font-display font-extrabold text-3xl md:text-4xl mb-3">
-            Perbandingan Kampus IT
+
+      <section className="hero-gradient py-10 md:py-14 border-b border-border">
+        <div className="page-container text-center space-y-3">
+          <Badge variant="pill" icon={GitCompare}>Bandingkan Kampus</Badge>
+          <h1 className="text-h2 font-display text-foreground">
+            Perbandingan <span className="title-accent">Kampus IT</span>
           </h1>
-          <p className="text-blue-100 max-w-xl mx-auto">
-            Pilih 2–4 kampus dan bandingkan secara berdampingan untuk membantu keputusanmu
+          <p className="text-body-lg text-muted-foreground max-w-xl mx-auto">
+            Pilih 2–4 kampus untuk dibandingkan secara berdampingan.
           </p>
         </div>
-      </div>
+      </section>
 
-      <div className="container mx-auto px-4 py-10">
-
+      <div className="page-container py-8 space-y-8">
         {/* Campus selector bar */}
-        <div className="mb-8">
-          <div className="flex items-center gap-2 mb-4">
-            <h2 className="font-display font-semibold text-lg">Pilih Kampus</h2>
-            <Badge variant="secondary">{selected.length}/{MAX_CAMPUSES}</Badge>
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-h3 font-display">Pilih Kampus</h2>
+            <Badge variant="pill">{selected.length}/{MAX_CAMPUSES}</Badge>
           </div>
+
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {selected.map((campus, i) => (
-              <div key={campus.id} className={cn("rounded-2xl border-2 p-4 relative", LIGHT[i])}>
+              <div key={campus.id} className="card-soft p-4 relative text-center space-y-2">
                 <button
+                  type="button"
                   onClick={() => removeCampus(campus.id)}
-                  className="absolute top-2 right-2 w-6 h-6 rounded-full bg-white border border-red-200 flex items-center justify-center hover:bg-red-50 transition-colors z-10"
+                  aria-label={`Hapus ${campus.name}`}
+                  className="absolute top-2 right-2 w-8 h-8 rounded-full bg-primary-soft text-primary flex items-center justify-center hover:bg-blue-100 transition-colors"
                 >
-                  <X className="w-3 h-3 text-red-500" />
+                  <X className="w-4 h-4" />
                 </button>
-                <div className="flex flex-col items-center text-center gap-2">
+                <div className="flex justify-center pt-1">
                   <CampusLogo campus={campus} size="md" />
-                  <div>
-                    <p className="font-display font-bold text-sm leading-tight">{campus.short_name || campus.name}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{campus.location}</p>
-                  </div>
-                  <span className={cn("text-xs px-2 py-0.5 rounded-full font-bold text-white", COLORS[i])}>
-                    Kampus {String.fromCharCode(65 + i)}
-                  </span>
                 </div>
+                <div>
+                  <p className="font-display font-bold text-small text-foreground leading-tight truncate">
+                    {campus.short_name || campus.name}
+                  </p>
+                  <p className="text-caption text-muted-foreground mt-0.5 truncate">{campus.location}</p>
+                </div>
+                <span className={cn('inline-block text-caption px-2.5 py-0.5 rounded-full font-semibold text-white', SLOT_COLORS[i])}>
+                  Kampus {String.fromCharCode(65 + i)}
+                </span>
               </div>
             ))}
 
-            {/* Add button slots */}
             {Array.from({ length: MAX_CAMPUSES - selected.length }).map((_, i) => (
               <button
                 key={i}
+                type="button"
                 onClick={() => setPickerOpen(true)}
                 disabled={loading}
-                className="rounded-2xl border-2 border-dashed border-blue-200 p-4 flex flex-col items-center justify-center gap-2 hover:border-primary hover:bg-blue-50 transition-all min-h-[120px] group"
+                className="rounded-3xl border-2 border-dashed border-border bg-white p-4 flex flex-col items-center justify-center gap-2 hover:border-primary hover:bg-primary-softer transition-all min-h-[140px] group"
               >
-                <div className="w-10 h-10 rounded-xl border-2 border-dashed border-blue-300 flex items-center justify-center group-hover:border-primary group-hover:bg-primary/5 transition-all">
-                  <Plus className="w-5 h-5 text-blue-300 group-hover:text-primary" />
+                <div className="w-10 h-10 rounded-2xl bg-primary-soft text-primary flex items-center justify-center">
+                  <Plus className="w-5 h-5" />
                 </div>
-                <span className="text-sm text-muted-foreground group-hover:text-primary font-medium">Tambah Kampus</span>
+                <span className="text-small text-muted-foreground group-hover:text-primary font-semibold">
+                  Tambah Kampus
+                </span>
               </button>
             ))}
           </div>
         </div>
 
-        {/* Picker dropdown */}
+        {/* Picker */}
         {pickerOpen && (
-          <Card className="mb-6 border-blue-200 shadow-lg">
+          <Card>
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-base">Pilih Kampus untuk Dibandingkan</CardTitle>
-                <Button variant="ghost" size="icon" onClick={() => setPickerOpen(false)}>
+                <CardTitle>Pilih Kampus untuk Dibandingkan</CardTitle>
+                <Button variant="ghost" size="icon" onClick={() => setPickerOpen(false)} aria-label="Tutup">
                   <X className="w-4 h-4" />
                 </Button>
               </div>
@@ -315,41 +322,57 @@ export default function ComparePage() {
           </Card>
         )}
 
-        {/* Empty state */}
-        {selected.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="w-20 h-20 gradient-primary rounded-3xl flex items-center justify-center mb-6 shadow-xl animate-float">
-              <GitCompare className="w-10 h-10 text-white" />
-            </div>
-            <h2 className="font-display font-bold text-2xl mb-3">Belum Ada Kampus Dipilih</h2>
-            <p className="text-muted-foreground max-w-sm mb-6">
-              Pilih minimal 2 kampus di atas untuk mulai membandingkan secara detail
-            </p>
-            <Button variant="gradient" className="gap-2" onClick={() => setPickerOpen(true)}>
-              <Plus className="w-4 h-4" /> Mulai Pilih Kampus
-            </Button>
+        {/* Loading */}
+        {loading && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Skeleton className="h-44 rounded-3xl" />
+            <Skeleton className="h-44 rounded-3xl" />
           </div>
         )}
 
-        {selected.length === 1 && (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground">Tambahkan minimal 1 kampus lagi untuk memulai perbandingan</p>
-          </div>
+        {/* Empty states */}
+        {!loading && selected.length === 0 && (
+          <Card variant="tinted">
+            <CardContent className="py-16 text-center space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-white border border-border text-primary flex items-center justify-center mx-auto shadow-soft">
+                <GitCompare className="w-8 h-8" />
+              </div>
+              <h2 className="text-h3 font-display">Belum Ada Kampus Dipilih</h2>
+              <p className="text-body text-muted-foreground max-w-sm mx-auto">
+                Pilih minimal 2 kampus di atas untuk mulai membandingkan secara detail.
+              </p>
+              <Button onClick={() => setPickerOpen(true)}>
+                <Plus className="w-4 h-4" /> Mulai Pilih Kampus
+              </Button>
+            </CardContent>
+          </Card>
         )}
 
-        {/* Comparison Table */}
+        {!loading && selected.length === 1 && (
+          <Card variant="tinted">
+            <CardContent className="py-10 text-center space-y-3">
+              <p className="text-body text-muted-foreground">
+                Tambahkan minimal 1 kampus lagi untuk memulai perbandingan.
+              </p>
+              <Button variant="outline" onClick={() => setPickerOpen(true)}>
+                <Plus className="w-4 h-4" /> Pilih Kampus Kedua
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Comparison Content */}
         {selected.length >= 2 && (
-          <div className="space-y-4">
-            {/* Ad inline di atas tabel perbandingan */}
+          <div className="space-y-6">
             <AdInline page="bandingkan" />
 
             {/* Score bar summary */}
-            <Card className="border-blue-100/60">
-              <CardContent className="p-5">
-                <div className="flex items-center gap-2 mb-4">
+            <Card>
+              <CardContent className="p-5 md:p-6 space-y-4">
+                <div className="flex items-center gap-2 flex-wrap">
                   <BarChart3 className="w-4 h-4 text-primary" />
-                  <h3 className="font-semibold text-sm">Skor Kekuatan Kampus</h3>
-                  <span className="text-xs text-muted-foreground">(berdasarkan akreditasi, jurusan IT, dan bidang IT)</span>
+                  <h3 className="font-display font-semibold text-base">Skor Kekuatan Kampus</h3>
+                  <span className="text-small text-muted-foreground">(akreditasi, jurusan IT, bidang IT)</span>
                 </div>
                 <div className="space-y-3">
                   {selected.map((campus, i) => {
@@ -357,20 +380,19 @@ export default function ComparePage() {
                     const accScore = (ACCREDITATION_RANK[campus.accreditation] || 1) / 5
                     const majorScore = Math.min(campusMajors.length / 10, 1)
                     const itScore = Math.min((campus.it_focus || []).length / 7, 1)
-                    const totalScore = Math.round(((accScore * 0.4 + majorScore * 0.35 + itScore * 0.25)) * 100)
+                    const totalScore = Math.round((accScore * 0.4 + majorScore * 0.35 + itScore * 0.25) * 100)
                     return (
                       <div key={campus.id} className="flex items-center gap-3">
-                        <span className={cn("text-xs font-bold text-white px-2 py-0.5 rounded-full flex-shrink-0", COLORS[i])}>
+                        <span className={cn('text-caption font-bold text-white px-2.5 py-0.5 rounded-full flex-shrink-0', SLOT_COLORS[i])}>
                           {String.fromCharCode(65 + i)}
                         </span>
-                        <span className="text-sm font-medium w-32 truncate flex-shrink-0">{campus.short_name || campus.name}</span>
-                        <div className="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className={cn("h-full rounded-full transition-all duration-700", COLORS[i])}
-                            style={{ width: `${totalScore}%` }}
-                          />
+                        <span className="text-small font-semibold w-28 sm:w-36 truncate flex-shrink-0">
+                          {campus.short_name || campus.name}
+                        </span>
+                        <div className="flex-1 h-2.5 bg-primary-soft rounded-full overflow-hidden">
+                          <div className={cn('h-full rounded-full transition-all duration-500', SLOT_COLORS[i])} style={{ width: `${totalScore}%` }} />
                         </div>
-                        <span className="text-sm font-bold w-10 text-right flex-shrink-0">{totalScore}%</span>
+                        <span className="text-small font-bold text-primary w-10 text-right flex-shrink-0">{totalScore}%</span>
                       </div>
                     )
                   })}
@@ -378,78 +400,100 @@ export default function ComparePage() {
               </CardContent>
             </Card>
 
-            {/* Main comparison table */}
-            <div className="rounded-2xl border border-blue-100/60 overflow-hidden shadow-sm">
-              {/* Sticky header */}
+            {/* Mobile: Stacked Cards per Campus */}
+            <div className="md:hidden space-y-4">
+              {selected.map((campus, idx) => (
+                <Card key={campus.id}>
+                  <CardHeader className="pb-3 border-b border-border">
+                    <div className="flex items-center gap-3">
+                      <CampusLogo campus={campus} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className={cn('text-caption font-bold text-white px-2 py-0.5 rounded-full', SLOT_COLORS[idx])}>
+                            {String.fromCharCode(65 + idx)}
+                          </span>
+                          <CardTitle className="truncate">{campus.short_name || campus.name}</CardTitle>
+                        </div>
+                        <p className="text-small text-muted-foreground">{campus.location}</p>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-4 space-y-3">
+                    {CRITERIA_GROUPS.flatMap(g => g.rows).map(row => {
+                      const best = isBest(row, campus, selected, allMajors)
+                      return (
+                        <div key={row.key} className="flex items-start justify-between gap-3 py-1.5 border-b border-border/60 last:border-0">
+                          <span className="text-small text-muted-foreground">{row.label}</span>
+                          <div className="text-right flex items-center gap-1.5 flex-wrap justify-end">
+                            <CellValue row={row} campus={campus} majors={allMajors} />
+                            {best && (
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-primary-soft text-primary text-caption font-semibold">
+                                <Award className="w-3 h-3" /> Terbaik
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {/* Desktop: Table with Sticky First Column */}
+            <div className="hidden md:block card-soft overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[500px]">
+                <table className="w-full min-w-[640px]">
                   <thead>
-                    <tr>
-                      <th className="bg-muted/30 p-4 text-left text-sm font-semibold text-muted-foreground w-40 border-b border-blue-100">
+                    <tr className="border-b border-border">
+                      <th className="sticky left-0 z-10 bg-primary-softer p-4 text-left text-small font-semibold text-foreground w-44 border-r border-border">
                         Kriteria
                       </th>
                       {selected.map((campus, i) => (
-                        <th key={campus.id} className="border-b border-blue-100 p-0">
-                          <div className={cn("p-4 text-white", HEADER[i])}>
-                            <div className="flex flex-col items-center gap-2 text-center">
-                              <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center text-xs font-bold">
-                                {campus.short_name?.slice(0, 3) || campus.name.slice(0, 2).toUpperCase()}
-                              </div>
-                              <div>
-                                <p className="font-display font-bold text-sm leading-tight">{campus.short_name || campus.name}</p>
-                                <p className="text-xs opacity-80">{campus.location}</p>
-                              </div>
+                        <th key={campus.id} className="p-4 bg-white text-center">
+                          <div className="flex flex-col items-center gap-2">
+                            <CampusLogo campus={campus} size="sm" />
+                            <div>
+                              <span className={cn('inline-block text-caption font-bold text-white px-2 py-0.5 rounded-full mb-1', SLOT_COLORS[i])}>
+                                Kampus {String.fromCharCode(65 + i)}
+                              </span>
+                              <p className="font-display font-bold text-small text-foreground leading-tight">
+                                {campus.short_name || campus.name}
+                              </p>
+                              <p className="text-caption text-muted-foreground">{campus.location}</p>
                             </div>
                           </div>
                         </th>
                       ))}
                     </tr>
                   </thead>
-
                   <tbody>
                     {CRITERIA_GROUPS.map(group => (
-                      <>
-                        {/* Group header row */}
-                        <tr
-                          key={`group-${group.label}`}
-                          className="cursor-pointer select-none"
-                          onClick={() => toggleGroup(group.label)}
-                        >
-                          <td
-                            colSpan={selected.length + 1}
-                            className="bg-blue-50/70 border-y border-blue-100 px-4 py-2"
-                          >
+                      <Fragment key={group.label}>
+                        <tr className="cursor-pointer select-none" onClick={() => toggleGroup(group.label)}>
+                          <td colSpan={selected.length + 1} className="bg-primary-softer border-y border-border px-4 py-2.5">
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-primary uppercase tracking-wide">{group.label}</span>
+                              <span className="text-caption font-bold text-primary uppercase tracking-wider">{group.label}</span>
                               {collapsedGroups[group.label]
-                                ? <ChevronDown className="w-3.5 h-3.5 text-blue-400" />
-                                : <ChevronUp className="w-3.5 h-3.5 text-blue-400" />
-                              }
+                                ? <ChevronDown className="w-4 h-4 text-primary" />
+                                : <ChevronUp className="w-4 h-4 text-primary" />}
                             </div>
                           </td>
                         </tr>
-
-                        {/* Data rows */}
                         {!collapsedGroups[group.label] && group.rows.map(row => (
-                          <tr key={row.key} className="border-b border-blue-50 hover:bg-blue-50/30 transition-colors">
-                            <td className="p-4 text-sm font-medium text-muted-foreground bg-muted/10 border-r border-blue-50">
+                          <tr key={row.key} className="border-b border-border/60 hover:bg-primary-softer/50 transition-colors">
+                            <td className="sticky left-0 z-10 bg-white p-4 text-small font-medium text-muted-foreground border-r border-border">
                               {row.label}
                             </td>
-                            {selected.map((campus, i) => {
+                            {selected.map(campus => {
                               const best = isBest(row, campus, selected, allMajors)
                               return (
-                                <td
-                                  key={campus.id}
-                                  className={cn(
-                                    "p-4 border-r border-blue-50 last:border-r-0 transition-colors",
-                                    best && 'bg-emerald-50/50'
-                                  )}
-                                >
-                                  <div className="flex items-start gap-1.5">
+                                <td key={campus.id} className="p-4 text-center align-middle">
+                                  <div className="inline-flex flex-col items-center gap-1">
                                     <CellValue row={row} campus={campus} majors={allMajors} />
                                     {best && (
-                                      <span className="text-xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-semibold flex-shrink-0 mt-0.5">
-                                        ✓ Terbaik
+                                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-primary-soft text-primary text-caption font-semibold">
+                                        <Award className="w-3 h-3" /> Terbaik
                                       </span>
                                     )}
                                   </div>
@@ -458,31 +502,15 @@ export default function ComparePage() {
                             })}
                           </tr>
                         ))}
-                      </>
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
               </div>
             </div>
-
-            {/* Action buttons */}
-            <div className="flex flex-wrap gap-3 pt-2">
-              <Button asChild variant="gradient" className="gap-2">
-                <Link to="/rekomendasi">
-                  <Sparkles className="w-4 h-4" /> Cari Rekomendasi Personal
-                </Link>
-              </Button>
-              {selected.map(campus => (
-                <Button key={campus.id} asChild variant="outline" size="sm" className="gap-1.5">
-                  <Link to={`/kampus/${campus.id}`}>
-                    <BookOpen className="w-3.5 h-3.5" /> Detail {campus.short_name}
-                  </Link>
-                </Button>
-              ))}
-            </div>
           </div>
         )}
       </div>
-    </main>
+    </div>
   )
 }

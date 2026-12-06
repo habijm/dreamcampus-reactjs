@@ -1,158 +1,125 @@
 /**
  * recycleBin.js
  * ─────────────────────────────────────────────────────────────────
- * Recycle Bin — soft-delete system berbasis localStorage.
- * Mendukung dua jenis item: 'campus' dan 'major'.
- * 
- * Struktur item di recycle bin:
- * {
- *   id:          string  — ID asli item
- *   type:        'campus' | 'major'
- *   data:        object  — snapshot data lengkap saat dihapus
- *   deletedAt:   string  — ISO timestamp saat dihapus
- *   label:       string  — nama tampilan (name)
- *   meta:        string  — info tambahan (kota, kampus terkait, dsb)
- * }
+ * Recycle Bin berbasis soft delete di Supabase (kolom `deleted_at`
+ * dan `deleted_by` pada tabel `campuses` dan `majors`).
  */
 
-const BIN_KEY     = 'dc_recycle_bin'
-const MAX_ITEMS   = 100          // batas maksimal item di bin
-const EXPIRE_DAYS = 30           // item kedaluwarsa setelah 30 hari
+import { supabase } from './supabase'
+import {
+  restoreCampus,
+  restoreMajor,
+  permanentDeleteCampus,
+  permanentDeleteMajor,
+} from './services'
 
-// ─── Helpers ───────────────────────────────────────────────────────
-function readBin() {
-  try {
-    const raw = localStorage.getItem(BIN_KEY)
-    if (!raw) return []
-    const items = JSON.parse(raw)
-    // Buang item yang sudah kedaluwarsa
-    const cutoff = Date.now() - EXPIRE_DAYS * 24 * 60 * 60 * 1000
-    return items.filter(item => new Date(item.deletedAt).getTime() > cutoff)
-  } catch {
-    return []
+const EXPIRE_DAYS = 30
+export const EXPIRE_DAYS_CONST = EXPIRE_DAYS
+
+function mapCampusToBinItem(campus) {
+  return {
+    id: campus.id,
+    type: 'campus',
+    data: campus,
+    deletedAt: campus.deleted_at,
+    deletedBy: campus.deleted_by || null,
+    label: campus.name,
+    meta: `${campus.location}, ${campus.province} · ${campus.type}`,
   }
 }
 
-function writeBin(items) {
-  try {
-    // Batasi jumlah item (ambil yang terbaru)
-    const limited = items.slice(-MAX_ITEMS)
-    localStorage.setItem(BIN_KEY, JSON.stringify(limited))
-    // Broadcast ke komponen lain yang mendengarkan
+function mapMajorToBinItem(major) {
+  const campusName = major.campuses?.name || 'Kampus'
+  return {
+    id: major.id,
+    type: 'major',
+    data: major,
+    deletedAt: major.deleted_at,
+    deletedBy: major.deleted_by || null,
+    label: major.name,
+    meta: `${campusName} · ${major.degree}`,
+  }
+}
+
+/** Ambil semua item soft-deleted dari Supabase */
+export async function getBinItems() {
+  const [campusRes, majorRes] = await Promise.all([
+    supabase
+      .from('campuses')
+      .select('*')
+      .not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false }),
+    supabase
+      .from('majors')
+      .select('*, campuses(name, short_name)')
+      .not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false }),
+  ])
+
+  const campuses = (campusRes.data || []).map(mapCampusToBinItem)
+  const majors   = (majorRes.data || []).map(mapMajorToBinItem)
+
+  return [...campuses, ...majors].sort(
+    (a, b) => new Date(b.deletedAt).getTime() - new Date(a.deletedAt).getTime()
+  )
+}
+
+/** Ambil jumlah item soft-deleted di recycle bin */
+export async function getBinCount() {
+  const [campusRes, majorRes] = await Promise.all([
+    supabase.from('campuses').select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null),
+    supabase.from('majors').select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null),
+  ])
+  return (campusRes.count || 0) + (majorRes.count || 0)
+}
+
+/** Pulihkan item dari recycle bin (set deleted_at = null) */
+export async function restoreFromBin(id, type) {
+  if (type === 'campus') return restoreCampus(id)
+  return restoreMajor(id)
+}
+
+/** Hapus permanen satu item dari database (khusus admin) */
+export async function permanentDeleteFromBin(id, type) {
+  if (type === 'campus') return permanentDeleteCampus(id)
+  return permanentDeleteMajor(id)
+}
+
+/** Kosongkan semua item soft-deleted di database (khusus admin) */
+export async function emptyRecycleBin() {
+  const { error: majorErr } = await supabase
+    .from('majors')
+    .delete()
+    .not('deleted_at', 'is', null)
+  if (majorErr) return { error: majorErr }
+
+  const { error: campusErr } = await supabase
+    .from('campuses')
+    .delete()
+    .not('deleted_at', 'is', null)
+
+  if (!campusErr && typeof window !== 'undefined') {
     window.dispatchEvent(new Event('dc-recycle-bin-changed'))
-  } catch {
-    // localStorage penuh — coba hapus item terlama
-    try {
-      const trimmed = items.slice(-Math.floor(MAX_ITEMS / 2))
-      localStorage.setItem(BIN_KEY, JSON.stringify(trimmed))
-      window.dispatchEvent(new Event('dc-recycle-bin-changed'))
-    } catch { /* ignore */ }
   }
+  return { error: campusErr }
 }
 
-// ─── Public API ────────────────────────────────────────────────────
+/** Kosongkan item soft-deleted berdasarkan tipe ('campus' | 'major') */
+export async function emptyBinByType(type) {
+  const table = type === 'campus' ? 'campuses' : 'majors'
+  const { error } = await supabase
+    .from(table)
+    .delete()
+    .not('deleted_at', 'is', null)
 
-/** Ambil semua item di recycle bin */
-export function getBinItems() {
-  return readBin().reverse() // terbaru di atas
-}
-
-/** Ambil jumlah item di recycle bin */
-export function getBinCount() {
-  return readBin().length
-}
-
-/** Ambil item berdasarkan type */
-export function getBinItemsByType(type) {
-  return readBin()
-    .filter(item => item.type === type)
-    .reverse()
-}
-
-/**
- * Pindahkan item ke recycle bin (soft delete).
- * @param {'campus'|'major'} type
- * @param {object} data   — data lengkap item
- * @param {string} label  — nama tampilan
- * @param {string} meta   — info konteks (kota, kampus, dsb)
- */
-export function moveToRecycleBin(type, data, label, meta = '') {
-  const bin = readBin()
-  // Cegah duplikat ID + type
-  const existing = bin.findIndex(i => i.id === data.id && i.type === type)
-  if (existing !== -1) bin.splice(existing, 1)
-
-  bin.push({
-    id:        data.id,
-    type,
-    data:      { ...data },
-    deletedAt: new Date().toISOString(),
-    label,
-    meta,
-  })
-  writeBin(bin)
-}
-
-/**
- * Pindahkan banyak item ke recycle bin sekaligus (bulk soft delete).
- * @param {'campus'|'major'} type
- * @param {Array<{data, label, meta}>} items
- */
-export function bulkMoveToRecycleBin(type, items) {
-  const bin = readBin()
-  const now = new Date().toISOString()
-
-  for (const { data, label, meta } of items) {
-    const existing = bin.findIndex(i => i.id === data.id && i.type === type)
-    if (existing !== -1) bin.splice(existing, 1)
-    bin.push({ id: data.id, type, data: { ...data }, deletedAt: now, label, meta: meta || '' })
+  if (!error && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('dc-recycle-bin-changed'))
   }
-  writeBin(bin)
+  return { error }
 }
 
-/**
- * Pulihkan item dari recycle bin.
- * Mengembalikan data lengkap item yang dipulihkan.
- * @param {string} id
- * @param {'campus'|'major'} type
- * @returns {object|null}
- */
-export function restoreFromBin(id, type) {
-  const bin = readBin()
-  const idx = bin.findIndex(i => i.id === id && i.type === type)
-  if (idx === -1) return null
-  const [item] = bin.splice(idx, 1)
-  writeBin(bin)
-  return item.data
-}
-
-/**
- * Hapus permanen satu item dari recycle bin.
- */
-export function permanentDeleteFromBin(id, type) {
-  const bin = readBin().filter(i => !(i.id === id && i.type === type))
-  writeBin(bin)
-}
-
-/**
- * Hapus permanen semua item dari recycle bin (kosongkan).
- */
-export function emptyRecycleBin() {
-  writeBin([])
-}
-
-/**
- * Hapus permanen semua item dengan type tertentu.
- */
-export function emptyBinByType(type) {
-  const bin = readBin().filter(i => i.type !== type)
-  writeBin(bin)
-}
-
-/**
- * Format waktu relatif untuk tampilan "dihapus X hari lalu".
- */
 export function formatDeletedAt(isoString) {
+  if (!isoString) return '-'
   const diff = Date.now() - new Date(isoString).getTime()
   const mins  = Math.floor(diff / 60000)
   const hours = Math.floor(diff / 3600000)
@@ -165,13 +132,9 @@ export function formatDeletedAt(isoString) {
   return `${Math.floor(days / 30)} bulan lalu`
 }
 
-/**
- * Hitung hari sampai item kedaluwarsa.
- */
 export function daysUntilExpiry(isoString) {
+  if (!isoString) return EXPIRE_DAYS
   const deleted = new Date(isoString).getTime()
   const expiry  = deleted + EXPIRE_DAYS * 24 * 60 * 60 * 1000
   return Math.max(0, Math.ceil((expiry - Date.now()) / 86400000))
 }
-
-export const EXPIRE_DAYS_CONST = EXPIRE_DAYS
