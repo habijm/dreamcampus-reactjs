@@ -2,30 +2,18 @@ import { supabase } from './supabase'
 
 const TABLE_NAME = 'audit_logs'
 
-export async function logAction({ action, tableName, recordId, oldValue, newValue }) {
-  const { data: { user } } = await supabase.auth.getUser()
-  
-  const logData = {
-    action,
-    table_name: tableName,
-    record_id: recordId || null,
-    old_data: oldValue || null,
-    new_data: newValue || null,
-    user_id: user?.id || null,
-  }
-
-  const { error } = await supabase.from(TABLE_NAME).insert(logData)
-  return { error }
-}
-
+/**
+ * Catatan: penulisan audit_logs untuk perubahan tabel (campuses, majors,
+ * recommendation_weights, feature_flags, ads, notifications) ditangani
+ * otomatis oleh trigger Postgres SECURITY DEFINER, bukan dari klien.
+ */
 export async function getAuditLogs({ limit = 50, offset = 0 } = {}) {
-  const query = supabase
+  const { data, error, count } = await supabase
     .from(TABLE_NAME)
     .select('*', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(offset, offset + limit - 1)
 
-  const { data, error, count } = await query
   return { data, error, count }
 }
 

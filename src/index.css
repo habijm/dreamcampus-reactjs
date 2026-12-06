@@ -1,50 +1,64 @@
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 800;
+  src: url('/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2-variations');
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --background: 218 100% 98%;          /* #F7FAFF */
+    --foreground: 219 72% 15%;           /* #0B1F44 */
+    --card: 0 0% 100%;                   /* #FFFFFF */
+    --card-foreground: 219 72% 15%;      /* #0B1F44 */
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 217 91% 50%;
+    --popover-foreground: 219 72% 15%;
+    --primary: 221 83% 53%;              /* #2563EB */
+    --primary-hover: 224 76% 48%;        /* #1D4ED8 */
+    --primary-soft: 220 100% 96%;        /* #EAF1FF */
+    --primary-softer: 220 100% 98%;      /* #F3F7FF */
     --primary-foreground: 0 0% 100%;
-    --secondary: 214 32% 91%;
-    --secondary-foreground: 222 47% 20%;
-    --muted: 214 32% 95%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 199 89% 48%;
-    --accent-foreground: 0 0% 100%;
+    --secondary: 220 100% 96%;           /* #EAF1FF */
+    --secondary-foreground: 219 72% 15%;
+    --muted: 220 100% 98%;               /* #F3F7FF */
+    --muted-foreground: 220 20% 45%;     /* #5B6B8A */
+    --accent: 220 100% 96%;
+    --accent-foreground: 221 83% 53%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 217 91% 50%;
-    --radius: 0.75rem;
+    --border: 221 76% 94%;               /* #E2EAFB */
+    --input: 221 76% 94%;
+    --ring: 217 91% 60%;                 /* #3B82F6 */
+    --radius: 1rem;
   }
 
   .admin-dark {
-    --background: 222 47% 11%;
-    --foreground: 210 40% 98%;
-    --card: 217 33% 17%;
-    --card-foreground: 210 40% 98%;
-    --popover: 217 33% 17%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 11%;
-    --secondary: 217 33% 20%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217 33% 20%;
-    --muted-foreground: 215 20% 65%;
-    --accent: 199 89% 48%;
-    --accent-foreground: 210 40% 98%;
+    --background: 221 55% 9%;            /* #0A1324 deep navy */
+    --foreground: 216 100% 97%;          /* #F0F6FF */
+    --card: 221 48% 13%;                 /* #111D33 */
+    --card-foreground: 216 100% 97%;
+    --popover: 221 48% 13%;
+    --popover-foreground: 216 100% 97%;
+    --primary: 217 91% 60%;              /* #3B82F6 */
+    --primary-hover: 221 83% 53%;
+    --primary-soft: 221 45% 19%;
+    --primary-softer: 221 45% 15%;
+    --primary-foreground: 221 55% 9%;
+    --secondary: 221 40% 18%;
+    --secondary-foreground: 216 80% 92%;
+    --muted: 221 38% 17%;
+    --muted-foreground: 218 28% 70%;
+    --accent: 217 75% 22%;
+    --accent-foreground: 216 100% 97%;
     --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217 33% 25%;
-    --input: 217 33% 25%;
+    --destructive-foreground: 216 100% 97%;
+    --border: 221 38% 22%;
+    --input: 221 38% 22%;
     --ring: 217 91% 60%;
   }
 }
@@ -58,29 +72,53 @@
     text-rendering: optimizeLegibility;
   }
   body {
-    @apply bg-background text-foreground;
-    font-family: 'DM Sans', sans-serif;
+    @apply bg-background text-foreground text-body;
+    font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', sans-serif;
+    font-size: 1rem;
+    line-height: 1.6;
     overflow-x: hidden;
   }
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', sans-serif;
+  }
+}
+
+@layer components {
+  .section {
+    @apply py-14 md:py-20;
+  }
+  .page-container {
+    @apply max-w-6xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+  .title-accent {
+    @apply text-primary;
+  }
+  .badge-pill {
+    @apply inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-small font-semibold bg-primary-soft text-primary border border-border;
+  }
+  .card-soft {
+    @apply bg-card text-card-foreground rounded-3xl border border-border shadow-soft;
+  }
+  .hero-gradient {
+    background: linear-gradient(180deg, #DCE9FF 0%, #EEF4FF 55%, #F7FAFF 100%);
   }
 }
 
 @layer utilities {
   .gradient-primary {
-    background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 50%, #0ea5e9 100%);
+    background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
   }
 
   .admin-dark .gradient-primary {
-    background: linear-gradient(135deg, #3b82f6 0%, #0ea5e9 50%, #06b6d4 100%);
+    background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
   }
   .gradient-hero {
-    background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 40%, #e0f2fe 100%);
+    background: linear-gradient(180deg, #DCE9FF 0%, #EEF4FF 55%, #F7FAFF 100%);
   }
   .gradient-card {
-    background: linear-gradient(135deg, rgba(255,255,255,0.9) 0%, rgba(239,246,255,0.9) 100%);
+    background: linear-gradient(135deg, rgba(255,255,255,0.95) 0%, rgba(243,247,255,0.95) 100%);
   }
+  /* TODO: Hapus .glass-card dan .mesh-bg setelah semua pemakaian dimigrasi ke .card-soft / .hero-gradient */
   .glass-card {
     background: rgba(255, 255, 255, 0.85);
     backdrop-filter: blur(12px);
@@ -150,9 +188,19 @@
 }
 .animate-float { animation: float 3s ease-in-out infinite; }
 
-/* ── Marquee GSAP track ──────────────────────────────────────────── */
+/* ── Marquee CSS track ───────────────────────────────────────────── */
+@keyframes marquee {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
 .marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 28s linear infinite;
   will-change: transform;
+}
+.marquee-track:hover {
+  animation-play-state: paused;
 }
 
 /* ── Reduced motion ──────────────────────────────────────────────── */

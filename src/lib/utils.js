@@ -20,14 +20,14 @@ export function formatNumber(num) {
 
 export function getAccreditationColor(accreditation) {
   const colors = {
-    'A': 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    'B': 'bg-blue-100 text-blue-800 border-blue-200',
-    'C': 'bg-amber-100 text-amber-800 border-amber-200',
-    'Unggul': 'bg-purple-100 text-purple-800 border-purple-200',
-    'Baik Sekali': 'bg-blue-100 text-blue-800 border-blue-200',
-    'Baik': 'bg-green-100 text-green-800 border-green-200',
+    'Unggul': 'bg-primary text-primary-foreground border-primary',
+    'A': 'bg-primary-soft text-primary border-border',
+    'Baik Sekali': 'bg-primary-soft text-primary border-border',
+    'B': 'bg-sky-500/15 text-sky-500 border-sky-500/30',
+    'Baik': 'bg-sky-500/15 text-sky-500 border-sky-500/30',
+    'C': 'bg-muted text-muted-foreground border-border',
   }
-  return colors[accreditation] || 'bg-gray-100 text-gray-800 border-gray-200'
+  return colors[accreditation] || 'bg-muted text-muted-foreground border-border'
 }
 
 export function getScoreColor(score) {

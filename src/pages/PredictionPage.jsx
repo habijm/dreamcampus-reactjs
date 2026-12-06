@@ -15,6 +15,8 @@ import { Separator } from '@/components/ui/misc'
 import { NotificationBar, AdBanner, AdCard } from '@/components/ads/AdsComponents'
 import { MAJOR_ADMISSION } from '@/lib/mockData'
 import { cn } from '@/lib/utils'
+import { checkRateLimit } from '@/lib/security'
+import { toast } from '@/components/ui/toast'
 
 // ── Jalur masuk & bobotnya ─────────────────────────────────────────
 const JALUR_BOBOT = {
@@ -94,80 +96,66 @@ function ChanceBar({ pct, level }) {
   )
 }
 
-// ── Kartu hasil ────────────────────────────────────────────────────
+// ── Kartu hasil (gauge persentase besar + penjelasan) ─────────────
 function ResultCard({ result, major }) {
   const IconComp = result.icon
+  const deg = Math.round((Math.max(0, Math.min(100, result.pct)) / 100) * 360)
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-    >
-      <Card className={cn("border-2", result.bg)}>
-        <CardContent className="p-6 space-y-5">
-          {/* Level badge */}
-          <div className="flex items-center justify-between">
-            <div className={cn("flex items-center gap-2 px-4 py-2 rounded-full border font-bold text-sm", result.bg, result.color)}>
-              <IconComp className="w-4 h-4" />
-              Peluang {result.level}
-            </div>
-            <div className={cn("text-4xl font-display font-extrabold", result.color)}>
-              {result.pct}%
+    <Card>
+      <CardContent className="p-6 md:p-7 space-y-6">
+        <div className="flex flex-col sm:flex-row items-center gap-5">
+          <div
+            className="w-28 h-28 rounded-full flex items-center justify-center flex-shrink-0"
+            style={{ background: `conic-gradient(#2563EB 0deg ${deg}deg, #EAF1FF ${deg}deg 360deg)` }}
+          >
+            <div className="w-22 h-22 rounded-full bg-white flex flex-col items-center justify-center px-4 py-3 shadow-sm">
+              <span className="font-display font-extrabold text-3xl text-primary leading-none">{result.pct}%</span>
+              <span className="text-caption text-muted-foreground mt-1">Peluang</span>
             </div>
           </div>
 
-          {/* Progress bar */}
-          <ChanceBar pct={result.pct} level={result.level} />
-
-          {/* Description */}
-          <p className={cn("text-sm leading-relaxed font-medium", result.color)}>
-            {result.desc}
-          </p>
-
-          <Separator />
-
-          {/* Detail breakdown */}
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="text-muted-foreground text-xs mb-1">Nilai Input</p>
-              <p className="font-bold text-lg">{result.adjustedScore - result.bonus}</p>
-            </div>
-            {result.bonus !== 0 && (
-              <div>
-                <p className="text-muted-foreground text-xs mb-1">Penyesuaian Jalur</p>
-                <p className={cn("font-bold text-lg", result.bonus > 0 ? 'text-emerald-600' : 'text-red-500')}>
-                  {result.bonus > 0 ? '+' : ''}{result.bonus}
-                </p>
-              </div>
-            )}
-            <div>
-              <p className="text-muted-foreground text-xs mb-1">Nilai Minimum</p>
-              <p className="font-semibold">{major.min_score}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground text-xs mb-1">Nilai Ideal</p>
-              <p className="font-semibold">{major.high_score}</p>
-            </div>
+          <div className="space-y-2 text-center sm:text-left">
+            <Badge variant="pill" icon={IconComp}>Peluang {result.level}</Badge>
+            <p className="text-body text-foreground leading-relaxed">{result.desc}</p>
           </div>
+        </div>
 
-          {/* Kompetisi */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-              <span className="text-muted-foreground">Tingkat Kompetisi</span>
-              <span className="font-semibold">{major.kompetisi}/10</span>
-            </div>
-            <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className={cn("h-full rounded-full transition-all",
-                  major.kompetisi >= 8 ? 'bg-red-400' : major.kompetisi >= 5 ? 'bg-amber-400' : 'bg-emerald-400'
-                )}
-                style={{ width: `${major.kompetisi * 10}%` }}
-              />
-            </div>
+        <Separator />
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-small">
+          <div>
+            <p className="text-muted-foreground text-caption mb-1">Nilai Input</p>
+            <p className="font-bold text-lg text-foreground">{result.adjustedScore - result.bonus}</p>
           </div>
-        </CardContent>
-      </Card>
-    </motion.div>
+          {result.bonus !== 0 && (
+            <div>
+              <p className="text-muted-foreground text-caption mb-1">Penyesuaian Jalur</p>
+              <p className="font-bold text-lg text-primary">
+                {result.bonus > 0 ? '+' : ''}{result.bonus}
+              </p>
+            </div>
+          )}
+          <div>
+            <p className="text-muted-foreground text-caption mb-1">Nilai Minimum</p>
+            <p className="font-semibold text-foreground">{major.min_score}</p>
+          </div>
+          <div>
+            <p className="text-muted-foreground text-caption mb-1">Nilai Ideal</p>
+            <p className="font-semibold text-foreground">{major.high_score}</p>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex justify-between text-small">
+            <span className="text-muted-foreground">Tingkat Kompetisi</span>
+            <span className="font-semibold text-foreground">{major.kompetisi}/10</span>
+          </div>
+          <div className="h-2 bg-primary-soft rounded-full overflow-hidden">
+            <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${major.kompetisi * 10}%` }} />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -197,6 +185,14 @@ export default function PredictionPage() {
 
   function handlePredict() {
     if (!score || !jalur || !majorId) return
+    if (!checkRateLimit('prediction', 15, 60000)) {
+      toast({
+        title: 'Terlalu banyak permintaan',
+        description: 'Tunggu sebentar sebelum mencoba prediksi lagi.',
+        variant: 'destructive',
+      })
+      return
+    }
     const major = MAJOR_ADMISSION.find(m => m.major_id === majorId)
     const res = calculateChance(score, jalur, major)
     setResult(res)
@@ -226,30 +222,28 @@ export default function PredictionPage() {
   const isFormValid = score && jalur && majorId && Number(score) > 0 && Number(score) <= 100
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-blue-50/30 to-white">
+    <div className="min-h-screen bg-background">
       <NotificationBar page="prediksi" />
       <AdBanner page="prediksi" />
       {/* Header */}
-      <div className="gradient-primary text-white py-12">
-        <div className="container mx-auto px-4 text-center">
-          <div className="inline-flex items-center gap-2 bg-white/20 rounded-full px-4 py-1.5 text-sm mb-4">
-            <TrendingUp className="w-4 h-4" />Prediksi Peluang Diterima
-          </div>
-          <h1 className="font-display font-extrabold text-3xl md:text-4xl mb-3">
-            Cek Peluang Kamu Diterima
+      <section className="hero-gradient py-10 md:py-14 border-b border-border">
+        <div className="page-container text-center space-y-3">
+          <Badge variant="pill" icon={TrendingUp}>Prediksi Peluang Diterima</Badge>
+          <h1 className="text-h2 font-display text-foreground">
+            Cek Peluang <span className="title-accent">Kamu Diterima</span>
           </h1>
-          <p className="text-blue-100 max-w-xl mx-auto">
-            Masukkan nilai rata-rata, jalur masuk, dan jurusan tujuan untuk melihat estimasi peluang diterima
+          <p className="text-body-lg text-muted-foreground max-w-xl mx-auto">
+            Masukkan nilai rata-rata, jalur masuk, dan jurusan tujuan untuk melihat estimasi peluang diterima.
           </p>
         </div>
-      </div>
+      </section>
 
-      <div className="container mx-auto px-4 py-10">
+      <div className="page-container py-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
 
           {/* ── Form Input ─────────────────────────────────────────── */}
           <div className="lg:col-span-4">
-            <Card className="sticky top-20 border-blue-100/60 shadow-lg">
+            <Card className="lg:sticky lg:top-24">
               <CardHeader className="pb-4">
                 <CardTitle className="flex items-center gap-2 text-lg">
                   <Target className="w-5 h-5 text-primary" />
@@ -342,10 +336,10 @@ export default function PredictionPage() {
                 </div>
 
                 {/* Info box */}
-                <div className="flex gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100">
-                  <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
-                  <p className="text-xs text-blue-700 leading-relaxed">
-                    Prediksi bersifat estimasi berdasarkan data historis. Bukan jaminan resmi dari pihak kampus.
+                <div className="flex gap-2.5 p-3.5 bg-primary-softer rounded-2xl border border-border">
+                  <Info className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
+                  <p className="text-small text-foreground/80 leading-relaxed">
+                    Prediksi bersifat estimasi berdasarkan data historis, bukan jaminan resmi dari pihak kampus.
                   </p>
                 </div>
 
@@ -353,8 +347,7 @@ export default function PredictionPage() {
                 <div className="flex gap-2">
                   <Button
                     onClick={handlePredict}
-                    variant="gradient"
-                    className="flex-1 gap-2"
+                    className="flex-1"
                     disabled={!isFormValid}
                   >
                     <TrendingUp className="w-4 h-4" />
@@ -518,6 +511,6 @@ export default function PredictionPage() {
           </div>
         </div>
       </div>
-    </main>
+    </div>
   )
 }
