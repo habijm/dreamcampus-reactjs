@@ -49,7 +49,7 @@ const IT_FIELDS = [
 
 export default function FeaturesSection() {
   return (
-    <section className="section bg-white border-y border-border">
+    <section className="section bg-background">
       <div className="page-container space-y-12">
         <SectionHeader
           badge="Fitur Utama"

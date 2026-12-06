@@ -4,9 +4,8 @@ import { Button } from '@/components/ui/button'
 
 export default function CtaBand() {
   return (
-    <section className="section bg-white">
-      <div className="page-container">
-        <div className="rounded-3xl gradient-primary text-white p-8 sm:p-12 md:p-14 relative overflow-hidden shadow-float">
+    <section className="bg-white px-2 sm:px-3 md:px-4 py-12 md:py-16">
+      <div className="w-full rounded-[28px] md:rounded-[36px] gradient-primary text-white p-8 sm:p-12 md:p-16 relative overflow-hidden shadow-float">
           {/* Pola kotak halus transparan */}
           <div
             aria-hidden="true"
@@ -34,7 +33,6 @@ export default function CtaBand() {
               </Button>
             </div>
           </div>
-        </div>
       </div>
     </section>
   )

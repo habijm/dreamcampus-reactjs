@@ -240,11 +240,11 @@ export default function Navbar() {
                 to={tab.href}
                 onMouseEnter={() => prefetchRoute(tab.href)}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-1 min-h-[56px] py-1.5 text-caption font-medium transition-colors',
+                  'flex flex-col items-center justify-center gap-0.5 min-h-[56px] py-1.5 text-[11px] leading-tight font-medium transition-colors',
                   active ? 'text-primary font-semibold' : 'text-muted-foreground hover:text-foreground'
                 )}
               >
-                <Icon className={cn('w-5 h-5', active && 'text-primary')} />
+                <Icon className={cn('w-5 h-5 flex-shrink-0', active && 'text-primary')} />
                 <span className="truncate max-w-full px-1">{tab.label}</span>
               </Link>
             )

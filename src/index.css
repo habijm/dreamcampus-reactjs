@@ -102,6 +102,46 @@
   .hero-gradient {
     background: linear-gradient(180deg, #DCE9FF 0%, #EEF4FF 55%, #F7FAFF 100%);
   }
+  .hero-beams {
+    background: linear-gradient(180deg, #FFFFFF 0%, #F2F6FF 30%, #D5E5FF 62%, #8FB8FF 86%, #5B95F9 100%);
+  }
+  .hero-beams::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background: repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0,
+      rgba(255, 255, 255, 0) 16px,
+      rgba(255, 255, 255, 0.28) 16px,
+      rgba(255, 255, 255, 0.28) 32px
+    );
+    -webkit-mask-image: linear-gradient(to bottom, transparent 25%, #000 85%);
+    mask-image: linear-gradient(to bottom, transparent 25%, #000 85%);
+  }
+  @media (min-width: 640px) {
+    .hero-beams::before {
+      background: repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0,
+        rgba(255, 255, 255, 0) 26px,
+        rgba(255, 255, 255, 0.28) 26px,
+        rgba(255, 255, 255, 0.28) 52px
+      );
+    }
+  }
+  .hero-beams::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(60% 45% at 18% 12%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 70%),
+      radial-gradient(75% 45% at 50% 95%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 75%);
+  }
 }
 
 @layer utilities {

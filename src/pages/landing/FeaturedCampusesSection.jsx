@@ -24,7 +24,7 @@ function SkeletonCampusCard() {
 
 export default function FeaturedCampusesSection({ campuses = [], loading = false }) {
   return (
-    <section className="section bg-white border-t border-border">
+    <section className="section bg-background">
       <div className="page-container space-y-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <SectionHeader

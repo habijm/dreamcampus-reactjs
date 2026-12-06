@@ -10,7 +10,7 @@ const STATS = [
 
 export default function StatsSection() {
   return (
-    <section className="section bg-background">
+    <section className="section bg-white">
       <div className="page-container">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
           {STATS.map(stat => (
